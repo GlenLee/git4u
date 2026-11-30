@@ -56,6 +56,7 @@ pnpm --dir app tauri build --debug --no-bundle
 ## 已实现（M0 + M1 增量）
 
 - 打开 / 移除本地仓库，仓库列表持久化到应用数据目录（`repos.json`）
+- 从 URL 导入仓库：`git clone`（HTTPS / SSH，按地址匹配凭证与代理），目标位置与文件夹名由用户指定，导入前展示最终路径确认；可设置默认工作目录作为预设位置
 - 工作区：已暂存 / 未暂存（含未跟踪）/ 冲突三组，平铺 / 树形目录切换，目录级与整文件暂存/取消暂存；`.gitignore` 模板（语言 / IDE / OS）生成、追加或覆盖
 - 差异：并排 / 行内、未跟踪文件合成 diff、二进制识别、行号与增删统计；hunk/行级暂存与 discard 未实现
 - 提交：空消息 / 无暂存拦截、hooks 开关、Amend、草稿持久化、Ctrl+Enter；完整提交前检查（身份/大文件/保护分支）未实现
@@ -79,12 +80,12 @@ pnpm --dir app tauri build --debug --no-bundle
 | 实时刷新 | 5s 轮询 + 操作后刷新 | `notify` watcher（300ms 防抖）未接 |
 | Journal / 备份引用 / Undo | 部分（commit / amend） | Amend 前创建备份 ref；commit/amend 写 JSONL Journal；提交后 toast 可 soft undo；reset / 删分支 / stash / push、恢复界面与 Precheck 待接 |
 | 行级 / 块级暂存 | 未实现（P1） | 需补丁引擎（`git apply --cached --unidiff-zero`）与 hunk/行级操作 |
-| 克隆 / Tag CRUD | 未实现（P1） | 克隆继承系统凭证；Tag 当前只读展示，无创建/删除/推送 |
+| 克隆 / Tag CRUD | 克隆已实现；Tag CRUD 未实现（P1） | 克隆走系统 git（HTTPS / SSH），按地址匹配凭证，目标目录必须不存在或为空；Tag 当前只读展示，无创建/删除/推送 |
 | Stash / 冲突向导 | 未实现（P2） | Stash 与一次一处的合并向导均未接入；冲突目前只显示文件列表 |
 | Fetch / Pull / Push | 基础实现 | 默认单 remote；无 force push；推送审计覆盖保护分支 / 落后远端 / 大文件 / 常见密钥模式；支持代理 |
 | 设置窗口 | 独立设置窗口 | 主窗口 `Ctrl+,` / 顶栏打开 `settings` WebviewWindow；浏览器预览回退到 `/settings` 路由 |
 | 网络代理 | 基础实现 | 统一代理列表 + 仓库级直连 / 指定代理；通过环境变量注入，不写 `.gitconfig` |
-| 账户与凭证 | 基础实现 | 地址级 HTTPS 匹配 + Keychain + askpass 单次注入；仓库显式绑定、克隆提示、失败来源联动待接 |
+| 账户与凭证 | 基础实现 | 地址级 HTTPS 匹配 + Keychain + askpass 单次注入（从 URL 导入时也按地址匹配）；仓库显式绑定、失败来源联动待接 |
 | 其余原型页面 | 未实现 | 冲突向导、Stash、Shelf、Rebase、急救中心、Blame、LFS、Hooks、终端等按 [docs/14](./docs/14-实现范围与风险基线.md) 推进 |
 | 工具页 | 只读诊断 + 安全恢复 | 目录树 + 预览 + 体检/大文件/备份/ignore/EOL/对象/fsck/reflog/锁/环境/密钥扫描；恢复分支已接；移动分支、锁删除、gc、未跟踪清理需 P0 安全层 |
 | 国际化 | 简体中文 / English 界面切换 | 前端文案已覆盖；后端错误文案仍为中文 |
@@ -94,7 +95,7 @@ pnpm --dir app tauri build --debug --no-bundle
 ## M1 剩余关键路径
 
 1. **P0**：备份引用创建 + Journal + 有限 Undo + Precheck；CI/黄金仓库/契约测试；CSP 与进程清理。
-2. **P1**：克隆、hunk/行级暂存、Discard、完整提交前检查、远程分支检出、安全删分支、基本 Tag。
+2. **P1**：hunk/行级暂存、Discard、完整提交前检查、远程分支检出、安全删分支、基本 Tag。
 3. **P2**：合并/冲突向导、Stash、中间态 continue/abort、急救 S01–S08/S13、分叉拉取与 force push 门禁。
 
 已交付的设置、凭证、同步、i18n、问题抽屉与 .gitignore 模板不重做；后续只在同一安全模型内收敛。完整裁决见 [docs/14](./docs/14-实现范围与风险基线.md)。

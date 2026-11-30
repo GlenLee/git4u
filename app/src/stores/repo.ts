@@ -21,6 +21,8 @@ export interface UiSettings {
   fileView: "list" | "tree";
   diffMode: "side" | "unified";
   refreshInterval: number;
+  /** 从 URL 导入时的默认父目录；仍由用户在导入对话框确认最终路径。 */
+  defaultWorkDir: string;
 }
 
 const UI_SETTINGS_KEY = "git4u.settings";
@@ -30,6 +32,7 @@ const UI_DEFAULTS: UiSettings = {
   fileView: "list",
   diffMode: "side",
   refreshInterval: 5000,
+  defaultWorkDir: "",
 };
 
 function loadUiSettings(): UiSettings {
@@ -54,6 +57,9 @@ function loadUiSettings(): UiSettings {
       }
       if (typeof parsed.refreshInterval === "number") {
         settings.refreshInterval = parsed.refreshInterval;
+      }
+      if (typeof parsed.defaultWorkDir === "string") {
+        settings.defaultWorkDir = parsed.defaultWorkDir;
       }
       hasSaved = true;
     } catch {
@@ -198,6 +204,15 @@ export const useRepoStore = defineStore("repo", () => {
     await refreshAll(true);
     await loadSettings();
     return "opened";
+  }
+
+  /** 从 URL 克隆到用户确认的目标目录，并切换到新仓库。 */
+  async function cloneRepo(url: string, dest: string): Promise<void> {
+    const summary = await api.clone(url, dest);
+    repos.value = await api.list();
+    activeId.value = summary.id;
+    await refreshAll(true);
+    await loadSettings();
   }
 
   async function activate(id: string): Promise<void> {
@@ -371,6 +386,7 @@ export const useRepoStore = defineStore("repo", () => {
     localBranches,
     hydrate,
     openRepo,
+    cloneRepo,
     activate,
     showDashboard,
     removeRepo,

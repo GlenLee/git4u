@@ -133,6 +133,14 @@ kbd,
   cursor: pointer;
   padding: 2px 4px;
   border-radius: 3px;
+  flex: none;
+}
+.topbar .badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .topbar .brand:hover {
   background: var(--bg-hover);
@@ -223,6 +231,25 @@ kbd,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rtree .ri .rmeta {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+.rtree .ri .rbranch {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rtree .ri.active .rbranch {
+  color: var(--primary);
+  opacity: 0.8;
+}
 .rtree .ri .fstat {
   margin-left: auto;
   font-family: var(--mono);
@@ -279,23 +306,22 @@ kbd,
   background: var(--text-faint);
 }
 
-/* ---------- 顶栏居中导航 ---------- */
+/* ---------- 顶栏导航 ---------- */
+/* 普通文档流布局：绝对居中会在窄窗口被右侧刷新/Fetch 按钮盖住。 */
 .topnav {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  bottom: 0;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 2px;
+  flex: none;
+  min-width: 0;
 }
 .topnav .navitem {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 10px;
+  flex: none;
   border: none;
   background: none;
   font-family: inherit;
@@ -363,6 +389,17 @@ kbd,
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 40%, transparent);
   background: color-mix(in srgb, var(--error) 10%, transparent);
+}
+/* 顶栏当前分支：可点击进入分支页 */
+.topbar .badge.branch-chip {
+  cursor: pointer;
+  font-family: inherit;
+  flex: none;
+  max-width: 240px;
+}
+.topbar .badge.branch-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 .badge.b-yellow {
   color: var(--warning);
@@ -473,6 +510,25 @@ kbd,
   border-color: var(--primary);
   color: var(--primary-text);
   font-weight: 700;
+}
+.gstep.warn {
+  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
+}
+.gstep.warn .num {
+  background: var(--warning);
+  border-color: var(--warning);
+  color: var(--primary-text);
+  font-weight: 700;
+}
+button.gstep {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+button.gstep:hover {
+  border-color: var(--primary);
 }
 .ws {
   display: flex;
@@ -1160,14 +1216,6 @@ kbd,
   padding: 12px;
   overflow: auto;
   flex: 1;
-}
-.create-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-sunken);
 }
 .branch-facts {
   display: grid;

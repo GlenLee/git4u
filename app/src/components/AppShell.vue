@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NButton, NModal, NPopconfirm, useMessage } from "naive-ui";
 import DashboardView from "@/views/DashboardView.vue";
+import ImportRepoModal from "@/components/ImportRepoModal.vue";
 import { isTauri, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
 import type { PushAuditReport } from "@/ipc/types";
 import { midStateLabel, t } from "@/lib/i18n";
@@ -36,6 +37,7 @@ let unlistenUiSettings: (() => void) | undefined;
 
 const syncBusy = ref(false);
 const auditOpen = ref(false);
+const importOpen = ref(false);
 const auditReport = ref<PushAuditReport | null>(null);
 const auditHasBlockers = computed(() => (auditReport.value?.blockers.length ?? 0) > 0);
 
@@ -209,6 +211,11 @@ async function enterRepo(id: string): Promise<void> {
   if (route.path === "/dashboard") void router.push("/workspace");
 }
 
+/** 从 URL 导入成功：仪表盘不会自动换成仓库页，需要显式跳转。 */
+function onCloned(): void {
+  if (route.path === "/dashboard") void router.push("/workspace");
+}
+
 /** 没有活动仓库时，仓库页签不可用（仪表盘与仓库卡片仍可打开仓库）。 */
 function guardNav(event: MouseEvent): void {
   if (!repo.activeId) event.preventDefault();
@@ -231,7 +238,14 @@ async function removeRepo(id: string): Promise<void> {
 
       <template v-if="repo.activeRepo">
         <span class="badge b-blue" :title="repo.activeRepo.path">{{ repo.activeRepo.name }}</span>
-        <span class="badge b-green">{{ repo.currentBranch }}</span>
+        <button
+          type="button"
+          class="badge b-green branch-chip"
+          :title="t('nav.branchChipTitle')"
+          @click="router.push('/branches')"
+        >
+          ⎇ {{ repo.currentBranch || t("nav.detachedHead") }} ▾
+        </button>
         <span v-if="repo.activeRepo.ahead" class="badge b-blue">↑ {{ repo.activeRepo.ahead }}</span>
         <span v-if="repo.activeRepo.behind" class="badge b-purple">↓ {{ repo.activeRepo.behind }}</span>
         <span v-if="repo.status?.midState" class="badge b-yellow">⟳ {{ repo.status.midState }}</span>
@@ -284,6 +298,7 @@ async function removeRepo(id: string): Promise<void> {
           }"
           to="/branches"
           @click="guardNav"
+          :title="t('nav.branchesTitle')"
         >
           {{ t("nav.branches") }}<span class="n">{{ branchCount }}</span>
         </router-link>
@@ -301,7 +316,7 @@ async function removeRepo(id: string): Promise<void> {
       <span class="grow"></span>
 
       <n-button v-if="repo.activeRepo" size="small" quaternary :title="t('app.refreshTitle')" @click="refresh">
-        ⟳ {{ t("common.refresh") }}
+        ⟳
       </n-button>
       <template v-if="repo.activeRepo">
         <n-button size="small" quaternary :disabled="syncBusy" @click="doFetch">Fetch</n-button>
@@ -327,7 +342,16 @@ async function removeRepo(id: string): Promise<void> {
             @click="enterRepo(item.id)"
           >
             <span class="dot" :class="dotClass(item.id)"></span>
-            <span class="name">{{ item.name }}</span>
+            <span class="rmeta">
+              <span class="name">{{ item.name }}</span>
+              <span
+                v-if="item.valid"
+                class="rbranch"
+                :title="item.head?.branch ?? t('nav.detachedHead')"
+              >
+                ⎇ {{ item.head?.branch ?? t("nav.detachedHead") }}
+              </span>
+            </span>
             <span v-if="!item.valid" class="fstat">⚠</span>
             <span v-else-if="item.conflicts" class="fstat" style="color: var(--error)">
               ⚠{{ item.conflicts }}
@@ -355,6 +379,9 @@ async function removeRepo(id: string): Promise<void> {
         </div>
         <div class="sidebar-foot">
           <n-button size="small" block @click="openRepo">{{ t("app.openLocalRepo") }}</n-button>
+          <n-button size="small" block quaternary class="mt8" @click="importOpen = true">
+            {{ t("app.importRepo") }}
+          </n-button>
         </div>
       </nav>
 
@@ -448,6 +475,8 @@ async function removeRepo(id: string): Promise<void> {
         </div>
       </template>
     </n-modal>
+
+    <ImportRepoModal v-model:show="importOpen" @cloned="onCloned" />
   </div>
 </template>
 

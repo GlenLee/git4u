@@ -2,7 +2,7 @@
 
 ## Scope
 
-- This repo currently implements the **M0 vertical slice + M1 increments** (M0: open repo → status/diff/stage/commit → log → branches; M1: settings, credentials, fetch/pull/push, problem drawer, i18n, .gitignore templates). `README.md` is the authoritative status; `docs/14-实现范围与风险基线.md` is the authoritative scope; `docs/` and `prototype/` describe the full product, and most pages/features there are **not implemented**.
+- This repo currently implements the **M0 vertical slice + M1 increments** (M0: open repo → status/diff/stage/commit → log → branches; M1: settings, credentials, import-from-URL, fetch/pull/push, problem drawer, i18n, .gitignore templates). `README.md` is the authoritative status; `docs/14-实现范围与风险基线.md` is the authoritative scope; `docs/` and `prototype/` describe the full product, and most pages/features there are **not implemented**.
 - UI copy lives in `app/src/lib/i18n.ts` (`zh` / `en` dictionaries + `t()`); add both languages when adding strings. Backend error text is still Chinese-only.
 
 ## Layout and boundaries

@@ -43,6 +43,9 @@ const zh = {
   "nav.workspace": "工作区",
   "nav.history": "历史",
   "nav.branches": "分支",
+  "nav.branchesTitle": "分支管理：查看与新建分支",
+  "nav.branchChipTitle": "管理分支（点击打开分支页）",
+  "nav.detachedHead": "游离 HEAD",
   "nav.tools": "工具",
   "nav.toolsTitle": "仓库维护工具",
   "nav.settings": "设置",
@@ -50,6 +53,22 @@ const zh = {
 
   "app.openRepo": "＋ 打开仓库",
   "app.openLocalRepo": "＋ 打开本地仓库",
+  "app.importRepo": "⇢ 从 URL 导入",
+
+  "import.title": "从 URL 导入仓库",
+  "import.url": "仓库地址",
+  "import.urlPlaceholder": "https://example.com/team/repo.git",
+  "import.location": "保存位置",
+  "import.locationPlaceholder": "选择父文件夹",
+  "import.choose": "选择目录",
+  "import.pickTitle": "选择保存位置",
+  "import.folder": "文件夹名",
+  "import.folderPlaceholder": "默认取仓库名",
+  "import.finalPath": "将克隆到",
+  "import.confirmHint": "请确认目标路径；目标文件夹必须不存在或为空。",
+  "import.confirm": "确认导入",
+  "import.done": "已导入 {name}",
+  "import.noDefaultDir": "尚未设置默认工作目录，可在 设置 → 工作区 里设置。",
   "app.openedCount": "已打开 ({n})",
   "app.removeFromList": "从列表移除",
   "app.removeConfirm": "从列表移除 {name}？不会删除磁盘上的任何文件。",
@@ -120,19 +139,28 @@ const zh = {
   "dashboard.relocate": "请重新定位",
   "dashboard.emptyTitle": "打开一个本地 Git 仓库",
   "dashboard.emptyBody":
-    "Git4U 直接读写你的 .git 仓库，不会导入或复制代码。M0 已打通 状态 → 差异 → 暂存 → 提交 与历史、分支浏览。",
+    "Git4U 直接读写你的 .git 仓库，不会导入或复制代码。可查看状态与差异、暂存、提交，并浏览历史与分支。",
   "dashboard.openCta": "打开本地仓库…",
-  "dashboard.emptyNote": "克隆仓库、多仓库分组、watcher 实时刷新在后续里程碑开放。",
 
   "workspace.changeSelection": "选择改动",
   "workspace.stagedCount": "已暂存 {n} 个文件",
-  "workspace.selectFiles": "勾选要进入提交的文件",
   "workspace.writeMessage": "写提交信息",
-  "workspace.messageFilled": "已填写",
-  "workspace.messageMissing": "还差这一步",
   "workspace.pushStep": "推送（可选）",
-  "workspace.pushLater": "M1 开放",
   "workspace.stageExplain": "暂存 = 把改动放进下一次提交；未暂存的内容留在工作区。",
+  "workspace.guideUnstaged": "{n} 个改动待暂存",
+  "workspace.guideConflicts": "先解决 {n} 个冲突再提交",
+  "workspace.guideStageFirst": "先暂存要提交的文件",
+  "workspace.guideWriteMessage": "在右侧填写提交信息",
+  "workspace.guideCommitReady": "按 Ctrl+Enter 立即提交",
+  "workspace.guideFocusMessage": "点击聚焦提交信息框",
+  "workspace.guideAhead": "{n} 个提交待推送 · 顶栏 Push",
+  "workspace.guideBehind": "先拉取 {n} 个远端提交",
+  "workspace.guideSynced": "已与 {name} 同步",
+  "workspace.guideNoUpstream": "首次推送会发布此分支",
+  "workspace.guideClean": "工作区干净",
+  "workspace.guideCleanHint": "没有待提交的改动",
+  "workspace.guideCleanAhead": "还有 {n} 个提交待推送 · 顶栏 Push",
+  "workspace.guideCleanBehind": "远端有 {n} 个提交待拉取",
   "workspace.changes": "改动",
   "workspace.changeCounts": "{unstaged} 未暂存 · {staged} 已暂存",
   "workspace.ignoreFiles": "忽略文件",
@@ -168,10 +196,10 @@ const zh = {
   "workspace.reloadDiff": "重新读取",
   "workspace.stageTip":
     "暂存 = 把这块改动放进下一次提交；不暂存的内容会留在工作区，不会被提交。",
-  "workspace.stageButtonHint": "暂存按钮在左侧文件行上（M0 为整文件暂存）",
+  "workspace.stageButtonHint": "暂存按钮在左侧文件行上，按整个文件暂存",
   "workspace.clean": "工作区干净，没有可提交的改动。",
   "workspace.uncertain":
-    "不确定？先逐处检查；不想提交的改动可以在左侧取消暂存。行级/块级暂存与补丁引擎在 M1 开放。",
+    "不确定？先逐处检查；不想提交的改动可以在左侧取消暂存。",
   "workspace.commit": "提交",
   "workspace.willCommit": "将提交 {n} 个文件",
   "workspace.commitTotals":
@@ -188,7 +216,7 @@ const zh = {
   "workspace.checkUnstaged": "还有 {n} 个未暂存文件，本次不会提交",
   "workspace.commitExplainer": "这次提交会发生什么？",
   "workspace.commitExplainerBody":
-    "Git 会把「已暂存」的文件保存成一次提交并写入 {branch}。提交后不会自动推送；Journal 撤销在 M1 开放。",
+    "Git 会把「已暂存」的文件保存成一次提交并写入 {branch}。提交后不会自动推送。",
   "workspace.commitButton": "✓ 提交 {n} 个文件",
   "workspace.amend": "Amend 上次提交",
   "workspace.commitFootNote": "提交后不自动推送 · Ctrl+Enter 提交",
@@ -225,7 +253,7 @@ const zh = {
   "tools.readonly": "只读",
   "tools.safeFirst": "安全优先",
   "tools.planned": "规划",
-  "tools.planNote": "诊断只读；恢复分支只创建新分支，破坏性操作仍等待 P0 安全层。",
+  "tools.planNote": "诊断只读；恢复分支只创建新分支，破坏性操作尚未开放。",
   "tools.overview": "仓库体检",
   "tools.overviewHint": "分支、上游、中间态、恢复点与工作区计数",
   "tools.large": "大文件扫描",
@@ -272,7 +300,7 @@ const zh = {
   "tools.cleanupExpired": "清理过期备份",
   "tools.cleanupConfirm": "清理超过保留期的备份引用？不会影响提交与工作区。",
   "tools.cleanupNote":
-    "清理类写操作尚未开放一键执行；先用只读命令确认范围，再按 docs/14 的安全层要求处理。",
+    "只删除超过保留期的备份引用，不影响提交与工作区；对象库的 gc / prune 尚未开放。",
   "tools.check": "检查",
   "tools.ignorePlaceholder": "路径，如 src/app.ts 或 node_modules/",
   "tools.ignoreSource": "规则来源",
@@ -287,7 +315,7 @@ const zh = {
   "tools.objectsPacks": "pack 文件",
   "tools.objectsInPack": "pack 内对象",
   "tools.objectsGarbage": "垃圾对象",
-  "tools.objectsNote": "只读统计；gc / prune 会改写对象库，需先在安全层内实现。",
+  "tools.objectsNote": "只读统计；gc / prune 尚未开放。",
   "tools.fsckRun": "运行连通性检查",
   "tools.fsckOk": "未发现连通性问题。",
   "tools.fsckNote": "fsck 只读检查，可能较慢；不会修复或删除对象。",
@@ -359,6 +387,7 @@ const zh = {
   "history.pickCommit": "选择一个提交查看详情。",
 
   "branches.new": "＋ 新建分支",
+  "branches.createTitle": "新建分支",
   "branches.counts": "本地 {local} · 远程 {remote}",
   "branches.namePlaceholder": "分支名，如 feature/sso",
   "branches.checkoutAfter": "创建后立即检出",
@@ -386,21 +415,15 @@ const zh = {
   "branches.notSet": "未设置",
   "branches.tracking": "跟踪",
   "branches.lastCommit": "最后提交",
-  "branches.m0Note":
-    "分支互比、merge / rebase、删除分支与 Worktree 管理在后续里程碑开放；M0 提供检出与新建，所有写操作都受仓库写互斥保护。",
-  "branches.whyTitle": "为什么 M0 先做这些？",
-  "branches.whyBody1":
-    "按设计文档 08 的 M0 验收：打开仓库、status / diff / log / commit 基本闭环，外加分支浏览与检出。目的不是堆页面，而是先把 三引擎抽象、IPC 契约、错误四件套、写互斥 这条主骨架跑通。",
-  "branches.whyBody2":
-    "后续在同一个 GitRead / GitWrite 边界上接入 gitoxide 读路径、git2 写路径、Journal / 备份引用 / Undo，再逐页落地原型中的其余 29 个界面。",
+  "branches.limits": "当前支持新建与检出分支；合并、变基、删除分支与 Worktree 管理尚未开放。",
   "branches.pick": "选择一个分支或标签查看详情。",
   "branches.tagPoints": "标签 {name} 指向",
-  "branches.tagLater": "Tag 的创建 / 删除在 M1 开放；M0 只读展示。",
+  "branches.tagLater": "标签当前只读展示。",
 
   "diff.loading": "正在读取差异…",
   "diff.pick": "从左侧选择一个改动，查看它具体改了什么。",
   "diff.binary": "二进制文件",
-  "diff.binaryTip": "二进制文件不支持文本差异预览（M0）。",
+  "diff.binaryTip": "二进制文件不支持文本差异预览。",
   "diff.noText": "没有文本差异（可能只改了文件权限或换行符）。",
   "diff.before": "修改前",
   "diff.after": "修改后",
@@ -416,7 +439,6 @@ const zh = {
   "settings.resetConfirm": "恢复所有 Git4U 设置？不会改动仓库或 .gitconfig。",
   "settings.resetDone": "已恢复默认设置",
   "settings.noDefaults": "此分区暂无默认项",
-  "settings.unavailable": "此分区在后续里程碑接入。",
 
   "settings.sec.credentials": "账户与凭证",
   "settings.sec.credentialsHint": "地址级账号 / Access Token",
@@ -434,8 +456,6 @@ const zh = {
   "settings.sec.externalHint": "Diff / Merge / Editor",
   "settings.sec.ai": "AI",
   "settings.sec.aiHint": "默认关闭 · 隐私优先",
-  "settings.sec.advanced": "高级",
-  "settings.sec.advancedHint": "缓存 / 日志 / 实验特性",
   "settings.sec.workspace": "工作区",
   "settings.sec.workspaceHint": "文件列表 / Diff / 刷新",
   "settings.sec.about": "关于",
@@ -474,6 +494,11 @@ const zh = {
   "settings.workspace.refresh10s": "每 10 秒",
   "settings.workspace.refreshAffect":
     "仅控制前台仓库状态轮询；提交、暂存等操作后仍会立即刷新。关闭后仍可手动刷新。",
+  "settings.workspace.defaultDir": "默认工作目录",
+  "settings.workspace.defaultDirPlaceholder": "例如 D:\\code\\repos",
+  "settings.workspace.defaultDirAffect":
+    "从 URL 导入仓库时默认放在这里；每次导入仍会显示最终路径，需你点「确认导入」。",
+  "settings.workspace.pickDir": "选择目录",
   "settings.workspace.resetDone": "已恢复工作区默认",
 
   "settings.repo.scope": "作用范围",
@@ -592,29 +617,22 @@ const zh = {
   "settings.shortcuts.title": "当前可用快捷键",
   "settings.shortcuts.settings": "打开设置",
   "settings.shortcuts.commit": "提交（工作区）",
-  "settings.shortcuts.note": "全量快捷键与改键页面在 M2 接入；当前只读展示。",
+  "settings.shortcuts.note": "当前只展示最常用的两个快捷键。",
 
   "settings.gitconfig.title": "Git 配置",
   "settings.gitconfig.note":
-    "该分区用于读写真实 `.gitconfig`，与 Git4U 自有设置分开。当前尚未接入，先保留入口。",
-  "settings.gitconfig.affect": "M2：global / system / 仓库级配置、有效值与来源展示、安全写入。",
+    "该分区用于读写真实 `.gitconfig`，与 Git4U 自有设置分开。此功能尚未开放。",
 
   "settings.external.title": "外部工具",
-  "settings.external.note": "配置 Diff / Merge / Editor 工具路径与参数。当前尚未接入。",
-  "settings.external.affect": "M3：外部工具与插件命令扩展。",
+  "settings.external.note": "配置 Diff / Merge / Editor 工具路径与参数。此功能尚未开放。",
 
   "settings.ai.title": "AI（默认关闭 · 隐私优先）",
-  "settings.ai.note": "Provider、Keychain 密钥与发送范围确认尚未接入；默认不发送任何内容。",
-  "settings.ai.affect": "M3：提交消息、冲突建议、错误解释等入口。",
-
-  "settings.advanced.title": "高级",
-  "settings.advanced.note": "缓存清理、日志级别与实验特性仍在后续里程碑。",
-  "settings.advanced.affect": "缓存清理会避免影响仓库与未提交改动；日志级别需明确重启要求。",
+  "settings.ai.note": "接入供应商密钥与发送范围确认后才能使用；默认不发送任何内容，此功能尚未开放。",
 
   "settings.about.engine": "Git 引擎",
   "settings.about.dataDir": "数据目录",
   "settings.about.note":
-    "M0 使用系统 git CLI（读/写同一实现）；gitoxide 读路径、git2 写路径、Journal / Undo 在后续里程碑接入。",
+    "Git4U 使用系统 git CLI 读写仓库；数据目录保存仓库列表与设置。",
   "settings.about.reload": "重新读取",
 };
 
@@ -652,6 +670,9 @@ const en: Messages = {
   "nav.workspace": "Workspace",
   "nav.history": "History",
   "nav.branches": "Branches",
+  "nav.branchesTitle": "Branches: view and create",
+  "nav.branchChipTitle": "Manage branches (opens Branches page)",
+  "nav.detachedHead": "detached HEAD",
   "nav.tools": "Tools",
   "nav.toolsTitle": "Repository maintenance tools",
   "nav.settings": "Settings",
@@ -659,6 +680,22 @@ const en: Messages = {
 
   "app.openRepo": "＋ Open repo",
   "app.openLocalRepo": "＋ Open local repo",
+  "app.importRepo": "⇢ Import from URL",
+
+  "import.title": "Import repository from URL",
+  "import.url": "Repository URL",
+  "import.urlPlaceholder": "https://example.com/team/repo.git",
+  "import.location": "Save location",
+  "import.locationPlaceholder": "Choose a parent folder",
+  "import.choose": "Choose folder",
+  "import.pickTitle": "Choose save location",
+  "import.folder": "Folder name",
+  "import.folderPlaceholder": "Defaults to the repository name",
+  "import.finalPath": "Will clone into",
+  "import.confirmHint": "Confirm the target path; the folder must not exist or must be empty.",
+  "import.confirm": "Import",
+  "import.done": "Imported {name}",
+  "import.noDefaultDir": "No default working directory yet. Set it in Settings → Workspace.",
   "app.openedCount": "Open ({n})",
   "app.removeFromList": "Remove from list",
   "app.removeConfirm": "Remove {name} from the list? Files on disk are kept.",
@@ -731,19 +768,28 @@ const en: Messages = {
   "dashboard.relocate": "Relocate the folder",
   "dashboard.emptyTitle": "Open a local Git repository",
   "dashboard.emptyBody":
-    "Git4U reads and writes your .git repository directly; nothing is imported or copied. M0 covers status → diff → stage → commit, plus history and branch browsing.",
+    "Git4U reads and writes your .git repository directly; nothing is imported or copied. Review status and diffs, stage, commit, and browse history and branches.",
   "dashboard.openCta": "Open local repository…",
-  "dashboard.emptyNote": "Cloning, repo groups and a filesystem watcher arrive in later milestones.",
 
   "workspace.changeSelection": "Pick changes",
   "workspace.stagedCount": { one: "{n} file staged", other: "{n} files staged" },
-  "workspace.selectFiles": "Tick the files for the next commit",
   "workspace.writeMessage": "Write a message",
-  "workspace.messageFilled": "Written",
-  "workspace.messageMissing": "Still needed",
   "workspace.pushStep": "Push (optional)",
-  "workspace.pushLater": "In M1",
   "workspace.stageExplain": "Staging puts changes into the next commit; unstaged work stays in the working tree.",
+  "workspace.guideUnstaged": { one: "{n} change to stage", other: "{n} changes to stage" },
+  "workspace.guideConflicts": { one: "Resolve {n} conflict first", other: "Resolve {n} conflicts first" },
+  "workspace.guideStageFirst": "Stage the files to commit first",
+  "workspace.guideWriteMessage": "Write the message on the right",
+  "workspace.guideCommitReady": "Ctrl+Enter commits now",
+  "workspace.guideFocusMessage": "Click to focus the message box",
+  "workspace.guideAhead": { one: "{n} commit to push · Push in the top bar", other: "{n} commits to push · Push in the top bar" },
+  "workspace.guideBehind": { one: "Pull {n} remote commit first", other: "Pull {n} remote commits first" },
+  "workspace.guideSynced": "Up to date with {name}",
+  "workspace.guideNoUpstream": "The first push publishes this branch",
+  "workspace.guideClean": "Working tree clean",
+  "workspace.guideCleanHint": "Nothing to commit",
+  "workspace.guideCleanAhead": { one: "{n} commit still unpushed · Push in the top bar", other: "{n} commits still unpushed · Push in the top bar" },
+  "workspace.guideCleanBehind": { one: "{n} commit to pull from the remote", other: "{n} commits to pull from the remote" },
   "workspace.changes": "Changes",
   "workspace.changeCounts": "{unstaged} unstaged · {staged} staged",
   "workspace.ignoreFiles": "Ignore files",
@@ -779,10 +825,10 @@ const en: Messages = {
   "workspace.reloadDiff": "Reload",
   "workspace.stageTip":
     "Staging puts this change into the next commit; unstaged changes stay in the working tree and are not committed.",
-  "workspace.stageButtonHint": "Stage buttons sit on the file rows (whole-file staging in M0)",
+  "workspace.stageButtonHint": "Stage buttons sit on the file rows and stage the whole file",
   "workspace.clean": "Working tree is clean, nothing to commit.",
   "workspace.uncertain":
-    "Not sure? Review it; unstage anything you do not want to commit. Line and hunk staging arrive in M1.",
+    "Not sure? Review it; unstage anything you do not want to commit.",
   "workspace.commit": "Commit",
   "workspace.willCommit": { one: "{n} file will be committed", other: "{n} files will be committed" },
   "workspace.commitTotals":
@@ -799,7 +845,7 @@ const en: Messages = {
   "workspace.checkUnstaged": { one: "{n} unstaged file stays out", other: "{n} unstaged files stay out" },
   "workspace.commitExplainer": "What happens on commit?",
   "workspace.commitExplainerBody":
-    "Git records the staged files as one commit on {branch}. Nothing is pushed automatically; Journal undo arrives in M1.",
+    "Git records the staged files as one commit on {branch}. Nothing is pushed automatically.",
   "workspace.commitButton": { one: "✓ Commit {n} file", other: "✓ Commit {n} files" },
   "workspace.amend": "Amend last commit",
   "workspace.commitFootNote": "No auto-push · Ctrl+Enter commits",
@@ -837,7 +883,7 @@ const en: Messages = {
   "tools.safeFirst": "Safety first",
   "tools.planned": "Planned",
   "tools.planNote":
-    "Diagnostics are read-only; recovery only creates a new branch. Destructive actions still wait for the P0 safety layer.",
+    "Diagnostics are read-only; recovery only creates a new branch. Destructive actions are not available yet.",
   "tools.overview": "Repository checkup",
   "tools.overviewHint": "Branch, upstream, mid-state, restore points and worktree counts",
   "tools.large": "Large files",
@@ -885,7 +931,7 @@ const en: Messages = {
   "tools.cleanupConfirm":
     "Remove backup refs older than the retention period? Commits and the worktree are not touched.",
   "tools.cleanupNote":
-    "One-click cleanup is not enabled yet; inspect with read-only commands first and follow the docs/14 safety gate.",
+    "Only backup refs past the retention period are removed; commits and the worktree are untouched. gc / prune of the object database is not available yet.",
   "tools.check": "Check",
   "tools.ignorePlaceholder": "Path, e.g. src/app.ts or node_modules/",
   "tools.ignoreSource": "Rule source",
@@ -901,8 +947,7 @@ const en: Messages = {
   "tools.objectsPacks": "Pack files",
   "tools.objectsInPack": "Objects in packs",
   "tools.objectsGarbage": "Garbage objects",
-  "tools.objectsNote":
-    "Read-only stats; gc / prune rewrite the object database and need the safety layer.",
+  "tools.objectsNote": "Read-only stats; gc / prune is not available yet.",
   "tools.fsckRun": "Run connectivity check",
   "tools.fsckOk": "No connectivity problems found.",
   "tools.fsckNote": "fsck is read-only but may be slow; it never repairs or deletes objects.",
@@ -978,6 +1023,7 @@ const en: Messages = {
   "history.pickCommit": "Select a commit to see details.",
 
   "branches.new": "＋ New branch",
+  "branches.createTitle": "New branch",
   "branches.counts": "Local {local} · Remote {remote}",
   "branches.namePlaceholder": "Branch name, e.g. feature/sso",
   "branches.checkoutAfter": "Check out after creating",
@@ -1005,21 +1051,16 @@ const en: Messages = {
   "branches.notSet": "Not set",
   "branches.tracking": "Tracking",
   "branches.lastCommit": "Last commit",
-  "branches.m0Note":
-    "Branch comparison, merge / rebase, branch deletion and worktrees arrive in later milestones. M0 offers checkout and create; every write is guarded by the repository write lock.",
-  "branches.whyTitle": "Why these first in M0?",
-  "branches.whyBody1":
-    "Design doc 08 sets the M0 bar: open a repo, close the status / diff / log / commit loop, and browse plus check out branches. The point is not piling up screens but proving the three-engine abstraction, IPC contract, error quartet and write lock.",
-  "branches.whyBody2":
-    "Later the gitoxide read path, git2 write path, Journal / backup refs / undo plug into the same GitRead / GitWrite boundary, then the remaining 29 prototype screens land page by page.",
+  "branches.limits":
+    "Create and check out branches for now; merge, rebase, branch deletion and worktrees are not available yet.",
   "branches.pick": "Select a branch or tag to see details.",
   "branches.tagPoints": "Tag {name} points to",
-  "branches.tagLater": "Creating and deleting tags arrives in M1; M0 is read-only.",
+  "branches.tagLater": "Tags are read-only for now.",
 
   "diff.loading": "Reading diff…",
   "diff.pick": "Pick a change on the left to see exactly what changed.",
   "diff.binary": "Binary file",
-  "diff.binaryTip": "Binary files have no text diff preview yet (M0).",
+  "diff.binaryTip": "Binary files have no text diff preview.",
   "diff.noText": "No text diff (maybe only file mode or line endings changed).",
   "diff.before": "Before",
   "diff.after": "After",
@@ -1035,7 +1076,6 @@ const en: Messages = {
   "settings.resetConfirm": "Reset all Git4U settings? Repositories and .gitconfig are untouched.",
   "settings.resetDone": "All settings reset",
   "settings.noDefaults": "No defaults in this section",
-  "settings.unavailable": "This section arrives in a later milestone.",
 
   "settings.sec.credentials": "Accounts & credentials",
   "settings.sec.credentialsHint": "Per-address accounts / access tokens",
@@ -1053,8 +1093,6 @@ const en: Messages = {
   "settings.sec.externalHint": "Diff / Merge / Editor",
   "settings.sec.ai": "AI",
   "settings.sec.aiHint": "Off by default · privacy first",
-  "settings.sec.advanced": "Advanced",
-  "settings.sec.advancedHint": "Cache / logs / experiments",
   "settings.sec.workspace": "Workspace",
   "settings.sec.workspaceHint": "File list / diff / refresh",
   "settings.sec.about": "About",
@@ -1095,6 +1133,11 @@ const en: Messages = {
   "settings.workspace.refresh10s": "Every 10 seconds",
   "settings.workspace.refreshAffect":
     "Only controls foreground status polling; commit and stage still refresh immediately. Manual refresh stays available when off.",
+  "settings.workspace.defaultDir": "Default working directory",
+  "settings.workspace.defaultDirPlaceholder": "e.g. D:\\code\\repos",
+  "settings.workspace.defaultDirAffect":
+    "Used as the default location when importing a repository from a URL. Each import still shows the final path for you to confirm.",
+  "settings.workspace.pickDir": "Choose folder",
   "settings.workspace.resetDone": "Workspace defaults restored",
 
   "settings.repo.scope": "Scope",
@@ -1221,32 +1264,23 @@ const en: Messages = {
   "settings.shortcuts.title": "Current shortcuts",
   "settings.shortcuts.settings": "Open settings",
   "settings.shortcuts.commit": "Commit (workspace)",
-  "settings.shortcuts.note": "The full shortcut list and rebinding arrive in M2; this is read-only for now.",
+  "settings.shortcuts.note": "Only the two most-used shortcuts are shown for now.",
 
   "settings.gitconfig.title": "Git config",
   "settings.gitconfig.note":
-    "This section will read and write the real `.gitconfig`, separate from Git4U's own settings. Not connected yet; the entry point is kept.",
-  "settings.gitconfig.affect":
-    "M2: global / system / repository config, effective values with sources, safe writes.",
+    "This section will read and write the real `.gitconfig`, separate from Git4U's own settings. Not available yet.",
 
   "settings.external.title": "External tools",
-  "settings.external.note": "Configure Diff / Merge / Editor paths and arguments. Not connected yet.",
-  "settings.external.affect": "M3: external tools and plugin command extensions.",
+  "settings.external.note": "Configure Diff / Merge / Editor paths and arguments. Not available yet.",
 
   "settings.ai.title": "AI (off by default · privacy first)",
   "settings.ai.note":
-    "Provider, keychain secrets and send-scope confirmation are not connected; nothing is sent by default.",
-  "settings.ai.affect": "M3: commit messages, conflict suggestions and error explanations.",
-
-  "settings.advanced.title": "Advanced",
-  "settings.advanced.note": "Cache cleanup, log level and experiments arrive in later milestones.",
-  "settings.advanced.affect":
-    "Cache cleanup must not touch repositories or uncommitted work; log level changes need a clear restart notice.",
+    "Available once a provider key and send scope are set. Nothing is sent by default; not available yet.",
 
   "settings.about.engine": "Git engine",
   "settings.about.dataDir": "Data directory",
   "settings.about.note":
-    "M0 uses the system git CLI for both reads and writes; gitoxide reads, git2 writes and Journal / undo arrive in later milestones.",
+    "Git4U uses the system git CLI to read and write repositories; the data directory holds the repository list and settings.",
   "settings.about.reload": "Reload",
 };
 

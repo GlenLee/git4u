@@ -41,6 +41,7 @@ interface Backend {
   info(): Promise<AppInfo>;
   list(): Promise<RepoSummary[]>;
   open(path: string): Promise<RepoSummary>;
+  clone(url: string, dest: string): Promise<RepoSummary>;
   remove(id: string): Promise<void>;
   status(repoId: string): Promise<RepoStatus>;
   log(repoId: string, limit?: number): Promise<CommitSummary[]>;
@@ -102,6 +103,7 @@ const tauriBackend: Backend = {
   info: () => invoke<AppInfo>("app_info"),
   list: () => invoke<RepoSummary[]>("repo_list"),
   open: (path) => invoke<RepoSummary>("repo_open", { path }),
+  clone: (url, dest) => invoke<RepoSummary>("repo_clone", { url, dest }),
   remove: (repoId) => invoke<void>("repo_remove", { repoId }),
   status: (repoId) => invoke<RepoStatus>("repo_status", { repoId }),
   log: (repoId, limit) => invoke<CommitSummary[]>("repo_log", { repoId, limit }),
@@ -158,12 +160,12 @@ const backend = isTauri ? tauriBackend : mockBackend;
 export const api = backend;
 
 /** 系统目录选择；浏览器预览时不提供。 */
-export async function pickFolder(): Promise<string | null> {
+export async function pickFolder(title?: string): Promise<string | null> {
   if (!isTauri) return null;
   const selected = await openDialog({
     directory: true,
     multiple: false,
-    title: "选择 Git 仓库目录",
+    title: title ?? "选择 Git 仓库目录",
   });
   return typeof selected === "string" ? selected : null;
 }

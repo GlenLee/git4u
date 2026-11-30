@@ -20,6 +20,7 @@ pub fn run() {
             g4u_server::commands::app_info,
             g4u_server::commands::repo_list,
             g4u_server::commands::repo_open,
+            g4u_server::commands::repo_clone,
             g4u_server::commands::repo_remove,
             g4u_server::commands::repo_status,
             g4u_server::commands::repo_log,

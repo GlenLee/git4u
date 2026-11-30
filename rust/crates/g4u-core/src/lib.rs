@@ -91,6 +91,47 @@ pub fn git_version() -> String {
         .unwrap_or_else(|| "未找到 git".to_string())
 }
 
+/// 从 URL 克隆到一个尚不存在（或为空）的目录；不需要先打开仓库。
+pub fn clone_repo(
+    url: &str,
+    dest: &Path,
+    credential: Option<&AskpassCredential>,
+    proxy: Option<&str>,
+) -> Result<(), G4uError> {
+    let mut cmd = Command::new("git");
+    cmd.args(["-c", "core.quotepath=false", "clone", "--", url]);
+    cmd.arg(dest);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    #[cfg(not(windows))]
+    cmd.env("LC_ALL", "C");
+    apply_credential(&mut cmd, credential);
+    apply_proxy(&mut cmd, proxy);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let out = cmd
+        .spawn()
+        .map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                G4uError::new(ErrorKind::GitNotFound, "未找到系统 git。")
+            } else {
+                G4uError::internal(format!("无法启动 git: {err}"))
+            }
+        })?
+        .wait_with_output()
+        .map_err(|err| G4uError::internal(format!("等待 git 结束失败: {err}")))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(classify_failure(&stderr).with_cli(format!(
+            "git clone {} {}",
+            url,
+            dest.display()
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct SystemGit {
     /// 工作区根（bare 仓库时为 git dir）。
@@ -218,18 +259,7 @@ impl SystemGit {
         proxy: Option<&str>,
     ) -> Result<Output, G4uError> {
         let mut cmd = self.command(args);
-        if let Some(credential) = credential {
-            if let Ok(exe) = std::env::current_exe() {
-                cmd.env("GIT_ASKPASS", exe);
-            }
-            cmd.env("G4U_ASKPASS", "1");
-            cmd.env("G4U_ASKPASS_USER", &credential.username);
-            cmd.env("G4U_ASKPASS_PASS", &credential.password);
-            // 清空继承的 helper 链，只让 askpass 回答本次请求。
-            cmd.env("GIT_CONFIG_COUNT", "1");
-            cmd.env("GIT_CONFIG_KEY_0", "credential.helper");
-            cmd.env("GIT_CONFIG_VALUE_0", "");
-        }
+        apply_credential(&mut cmd, credential);
         apply_proxy(&mut cmd, proxy);
         cmd.stdin(if stdin.is_some() {
             Stdio::piped()
@@ -835,6 +865,22 @@ fn not_a_repo(path: &Path, human: &str) -> G4uError {
     G4uError::new(ErrorKind::NotARepo, human)
         .with_cause(format!("路径：{}", path.display()))
         .with_suggestions(vec![suggest("选择其他目录", Risk::Safe, "repo.pick")])
+}
+
+fn apply_credential(cmd: &mut Command, credential: Option<&AskpassCredential>) {
+    let Some(credential) = credential else {
+        return;
+    };
+    if let Ok(exe) = std::env::current_exe() {
+        cmd.env("GIT_ASKPASS", exe);
+    }
+    cmd.env("G4U_ASKPASS", "1");
+    cmd.env("G4U_ASKPASS_USER", &credential.username);
+    cmd.env("G4U_ASKPASS_PASS", &credential.password);
+    // 清空继承的 helper 链，只让 askpass 回答本次请求。
+    cmd.env("GIT_CONFIG_COUNT", "1");
+    cmd.env("GIT_CONFIG_KEY_0", "credential.helper");
+    cmd.env("GIT_CONFIG_VALUE_0", "");
 }
 
 fn apply_proxy(cmd: &mut Command, proxy: Option<&str>) {
@@ -1762,6 +1808,53 @@ mod tests {
         assert!(!envs
             .iter()
             .any(|(key, value)| { key.eq_ignore_ascii_case("HTTPS_PROXY") && value.is_some() }));
+    }
+
+    #[test]
+    fn clones_a_local_repo_and_rejects_a_busy_target() {
+        let base = std::env::temp_dir().join(format!(
+            "g4u-core-clone-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let src = base.join("source");
+        fs::create_dir_all(&src).unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&src)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?}: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        fs::write(src.join("readme.md"), "hi\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+
+        let dest = base.join("cloned");
+        let url = src.to_string_lossy().into_owned();
+        clone_repo(&url, &dest, None, None).unwrap();
+        assert!(dest.join(".git").is_dir());
+        assert_eq!(
+            fs::read_to_string(dest.join("readme.md")).unwrap().trim(),
+            "hi"
+        );
+
+        // 目标已存在且非空时由 git 拒绝。
+        assert!(clone_repo(&url, &dest, None, None).is_err());
+        fs::remove_dir_all(&base).ok();
     }
 
     #[test]

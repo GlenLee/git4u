@@ -13,7 +13,7 @@ import {
   useMessage,
 } from "naive-ui";
 import { useRoute, useRouter } from "vue-router";
-import { api, closeSettingsWindow, errorText, isTauri, notifySettingsChanged, onUiSettingsChanged } from "@/ipc";import type {
+import { api, closeSettingsWindow, errorText, isTauri, notifySettingsChanged, onUiSettingsChanged, pickFolder } from "@/ipc";import type {
   AppInfo,
   CredentialEntry,
   CredentialInput,
@@ -47,7 +47,6 @@ type SectionKey =
   | "gitconfig"
   | "external"
   | "ai"
-  | "advanced"
   | "about";
 
 const sections = computed<Array<{ key: SectionKey; label: string; hint: string }>>(() => [
@@ -59,7 +58,6 @@ const sections = computed<Array<{ key: SectionKey; label: string; hint: string }
   { key: "gitconfig", label: t("settings.sec.gitconfig"), hint: t("settings.sec.gitconfigHint") },
   { key: "external", label: t("settings.sec.external"), hint: t("settings.sec.externalHint") },
   { key: "ai", label: t("settings.sec.ai"), hint: t("settings.sec.aiHint") },
-  { key: "advanced", label: t("settings.sec.advanced"), hint: t("settings.sec.advancedHint") },
   { key: "workspace", label: t("settings.sec.workspace"), hint: t("settings.sec.workspaceHint") },
   { key: "about", label: t("settings.sec.about"), hint: t("settings.sec.aboutHint") },
 ]);
@@ -73,8 +71,7 @@ const fieldIndex: Record<SectionKey, string[]> = {
   gitconfig: ["gitconfig", "全局配置", "仓库配置", "config", "global", "repository"],
   external: ["Diff", "Merge", "Editor", "外部工具", "external", "tool"],
   ai: ["AI", "Provider", "模型", "密钥", "model", "key"],
-  advanced: ["缓存", "日志", "实验", "cache", "log", "experiment"],
-  workspace: ["文件视图", "Diff", "刷新", "file", "view", "refresh"],
+  workspace: ["文件视图", "Diff", "刷新", "默认工作目录", "导入", "file", "view", "refresh", "workdir", "clone", "import"],
   about: ["版本", "Git", "数据目录", "version", "data", "directory"],
 };
 
@@ -527,6 +524,11 @@ async function reset(): Promise<void> {
   }
 }
 
+async function chooseWorkDir(): Promise<void> {
+  const picked = await pickFolder(t("settings.workspace.pickDir"));
+  if (picked) ui.settings.defaultWorkDir = picked;
+}
+
 async function resetSection(): Promise<void> {
   if (activeSection.value === "appearance") {
     ui.settings.theme = "system";
@@ -538,6 +540,7 @@ async function resetSection(): Promise<void> {
     ui.settings.fileView = "list";
     ui.settings.diffMode = "side";
     ui.settings.refreshInterval = 5000;
+    ui.settings.defaultWorkDir = "";
     message.success(t("settings.workspace.resetDone"));
     return;
   }
@@ -655,6 +658,23 @@ async function resetSection(): Promise<void> {
             />
             <div class="affect">
               {{ t("settings.workspace.refreshAffect") }}
+            </div>
+          </div>
+
+          <div class="settings-field">
+            <label>{{ t("settings.workspace.defaultDir") }}</label>
+            <div class="row" style="max-width: 560px">
+              <n-input
+                v-model:value="ui.settings.defaultWorkDir"
+                class="grow"
+                :placeholder="t('settings.workspace.defaultDirPlaceholder')"
+              />
+              <n-button size="small" @click="chooseWorkDir">
+                {{ t("settings.workspace.pickDir") }}
+              </n-button>
+            </div>
+            <div class="affect">
+              {{ t("settings.workspace.defaultDirAffect") }}
             </div>
           </div>
         </template>
@@ -952,7 +972,6 @@ async function resetSection(): Promise<void> {
             <div class="note">
               {{ t("settings.gitconfig.note") }}
             </div>
-            <div class="affect">{{ t("settings.gitconfig.affect") }}</div>
           </div>
         </template>
 
@@ -962,7 +981,6 @@ async function resetSection(): Promise<void> {
             <div class="note">
               {{ t("settings.external.note") }}
             </div>
-            <div class="affect">{{ t("settings.external.affect") }}</div>
           </div>
         </template>
 
@@ -972,15 +990,6 @@ async function resetSection(): Promise<void> {
             <div class="note">
               {{ t("settings.ai.note") }}
             </div>
-            <div class="affect">{{ t("settings.ai.affect") }}</div>
-          </div>
-        </template>
-
-        <template v-else-if="activeSection === 'advanced'">
-          <div class="settings-field">
-            <label>{{ t("settings.advanced.title") }}</label>
-            <div class="note">{{ t("settings.advanced.note") }}</div>
-            <div class="affect">{{ t("settings.advanced.affect") }}</div>
           </div>
         </template>
 

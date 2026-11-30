@@ -37,6 +37,16 @@ pub async fn repo_open(
 }
 
 #[tauri::command]
+pub async fn repo_clone(
+    state: State<'_, ServerState>,
+    url: String,
+    dest: String,
+) -> Result<RepoSummary, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.clone_repo(&url, &dest)).await
+}
+
+#[tauri::command]
 pub async fn repo_remove(state: State<'_, ServerState>, repo_id: String) -> Result<(), G4uError> {
     let service = state.service.clone();
     blocking(move || service.remove(&repo_id)).await

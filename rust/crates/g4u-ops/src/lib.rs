@@ -151,6 +151,54 @@ impl RepoService {
         Ok(())
     }
 
+    /// 从 URL 克隆到一个新目录，并直接加入已打开仓库列表。
+    pub fn clone_repo(&self, url: &str, dest: &str) -> Result<RepoSummary, G4uError> {
+        let url = url.trim();
+        let dest = dest.trim();
+        if url.is_empty() {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "请填写仓库地址（URL）。",
+            ));
+        }
+        if dest.is_empty() {
+            return Err(G4uError::new(ErrorKind::CommandFailed, "请选择保存位置。"));
+        }
+        let dest_path = Path::new(dest);
+        if dest_path.exists() {
+            let empty = dest_path.is_dir()
+                && fs::read_dir(dest_path)
+                    .map(|mut dir| dir.next().is_none())
+                    .unwrap_or(false);
+            if !empty {
+                return Err(G4uError::new(
+                    ErrorKind::CommandFailed,
+                    format!("目标位置「{dest}」已存在且不是空目录，请换一个位置或文件夹名。"),
+                ));
+            }
+        }
+
+        let matched = self.credentials.matched(url)?;
+        let credential = matched.map(|matched| {
+            (
+                matched.id,
+                AskpassCredential {
+                    username: matched.username,
+                    password: matched.password,
+                },
+            )
+        });
+        let proxy = self.proxy_url(None);
+        let result = g4u_core::clone_repo(
+            url,
+            dest_path,
+            credential.as_ref().map(|(_, cred)| cred),
+            proxy.as_deref(),
+        );
+        finish_credentialed(&self.credentials, credential, result)?;
+        self.open(dest)
+    }
+
     fn remember(&self, id: &str, git: &SystemGit, canonical_path: String) {
         {
             let mut sessions = self.sessions.lock().unwrap();
@@ -1165,12 +1213,22 @@ fn finish_sync<T>(
     credential: Option<(String, AskpassCredential)>,
     result: Result<T, G4uError>,
 ) -> Result<T, G4uError> {
+    let value = finish_credentialed(store, credential, result)?;
+    session.bump();
+    Ok(value)
+}
+
+/// 标记凭证使用/失效，并把认证失败转成可绑定的建议。调用方决定是否 bump 版本。
+fn finish_credentialed<T>(
+    store: &CredentialStore,
+    credential: Option<(String, AskpassCredential)>,
+    result: Result<T, G4uError>,
+) -> Result<T, G4uError> {
     match result {
         Ok(value) => {
             if let Some((id, _)) = credential {
                 store.mark_used(&id);
             }
-            session.bump();
             Ok(value)
         }
         Err(mut error) => {

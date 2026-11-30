@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { NButton, useMessage } from "naive-ui";
 import { useRouter } from "vue-router";
+import ImportRepoModal from "@/components/ImportRepoModal.vue";
 import { formatBytes, relativeTime } from "@/lib/format";
 import { localeTag, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
@@ -11,6 +12,7 @@ const repo = useRepoStore();
 const router = useRouter();
 const message = useMessage();
 const report = useProblemReporter();
+const importOpen = ref(false);
 
 const totals = computed(() =>
   repo.repos.reduce(
@@ -41,6 +43,10 @@ async function open(): Promise<void> {
     report(error);
   }
 }
+
+function onCloned(): void {
+  void router.push("/workspace");
+}
 </script>
 
 <template>
@@ -53,6 +59,7 @@ async function open(): Promise<void> {
           {{ t("dashboard.totals", { size: formatBytes(totals.size), n: totals.dirty }) }}
         </span>
         <span class="grow"></span>
+        <n-button size="small" @click="importOpen = true">{{ t("app.importRepo") }}</n-button>
         <n-button size="small" @click="open">{{ t("app.openLocalRepo") }}</n-button>
       </div>
       <div class="cardgrid">
@@ -130,9 +137,9 @@ async function open(): Promise<void> {
         {{ t("dashboard.emptyBody") }}
       </p>
       <n-button type="primary" @click="open">{{ t("dashboard.openCta") }}</n-button>
-      <p class="small">
-        {{ t("dashboard.emptyNote") }}
-      </p>
+      <n-button @click="importOpen = true">{{ t("app.importRepo") }}</n-button>
     </div>
+
+    <ImportRepoModal v-model:show="importOpen" @cloned="onCloned" />
   </div>
 </template>

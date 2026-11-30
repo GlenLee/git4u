@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { NButton, NCheckbox, NInput, useMessage } from "naive-ui";
+import { NButton, NCheckbox, NInput, useMessage, type InputInst } from "naive-ui";
 import DiffViewer from "@/components/DiffViewer.vue";
 import GitignoreModal from "@/components/GitignoreModal.vue";
 import { api } from "@/ipc";
@@ -26,6 +26,7 @@ const mode = computed({
 });
 const runHooks = ref(true);
 const commitMessage = ref("");
+const messageInput = ref<InputInst | null>(null);
 
 const ignoreOpen = ref(false);
 
@@ -123,6 +124,48 @@ const commitBlockReason = computed(() => {
   if (!commitMessage.value.trim()) return t("workspace.blockWriteMessage");
   return "";
 });
+
+/** 顶部步骤条只反映真实状态：当前该做哪一步，而不是固定显示 1/2/3。 */
+const guide = computed(() => {
+  const upstream = store.status?.upstream ?? null;
+  const ahead = upstream?.ahead ?? 0;
+  const behind = upstream?.behind ?? 0;
+  const staged = store.stagedCount;
+  const message = commitMessage.value.trim().length > 0;
+
+  const stage = store.conflictCount
+    ? { tone: "warn", hint: t("workspace.guideConflicts", { n: store.conflictCount }) }
+    : staged
+      ? { tone: "done", hint: t("workspace.stagedCount", { n: staged }) }
+      : { tone: "active", hint: t("workspace.guideUnstaged", { n: store.unstagedCount }) };
+
+  const commit = !staged
+    ? { tone: "", hint: t("workspace.guideStageFirst") }
+    : message
+      ? { tone: "done", hint: t("workspace.guideCommitReady") }
+      : { tone: "active", hint: t("workspace.guideWriteMessage") };
+
+  const push = behind
+    ? { tone: "warn", hint: t("workspace.guideBehind", { n: behind }) }
+    : ahead
+      ? { tone: "active", hint: t("workspace.guideAhead", { n: ahead }) }
+      : upstream
+        ? { tone: "done", hint: t("workspace.guideSynced", { name: upstream.name }) }
+        : { tone: "", hint: t("workspace.guideNoUpstream") };
+
+  return { stage, commit, push };
+});
+
+const cleanHint = computed(() => {
+  const upstream = store.status?.upstream;
+  if (upstream?.ahead) return t("workspace.guideCleanAhead", { n: upstream.ahead });
+  if (upstream?.behind) return t("workspace.guideCleanBehind", { n: upstream.behind });
+  return t("workspace.guideCleanHint");
+});
+
+function stepBadge(tone: string, num: string): string {
+  return tone === "done" ? "✓" : tone === "warn" ? "!" : num;
+}
 
 const cliCommand = computed(() => {
   const text = commitMessage.value.trim().split("\n")[0];
@@ -363,34 +406,47 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
 
 <template>
   <div class="workspace">
-    <div class="guide">
-      <div class="gstep" :class="store.stagedCount ? 'done' : 'active'">
-        <span class="num">{{ store.stagedCount ? "✓" : "1" }}</span>
+    <div v-if="store.status" class="guide">
+      <div v-if="!store.status.entries.length" class="gstep done">
+        <span class="num">✓</span>
         <span>
-          <b>{{ t("workspace.changeSelection") }}</b>
-          <span class="hint">
-            {{ store.stagedCount ? t("workspace.stagedCount", { n: store.stagedCount }) : t("workspace.selectFiles") }}
+          <b>{{ t("workspace.guideClean") }}</b>
+          <span class="hint">{{ cleanHint }}</span>
+        </span>
+      </div>
+      <template v-else>
+        <div class="gstep" :class="guide.stage.tone">
+          <span class="num">{{ stepBadge(guide.stage.tone, "1") }}</span>
+          <span>
+            <b>{{ t("workspace.changeSelection") }}</b>
+            <span class="hint">{{ guide.stage.hint }}</span>
           </span>
-        </span>
-      </div>
-      <span class="faint">→</span>
-      <div
-        class="gstep"
-        :class="commitMessage.trim() && store.stagedCount ? 'done' : store.stagedCount ? 'active' : ''"
-      >
-        <span class="num">{{ commitMessage.trim() && store.stagedCount ? "✓" : "2" }}</span>
-        <span>
-          <b>{{ t("workspace.writeMessage") }}</b>
-          <span class="hint">{{ commitMessage.trim() ? t("workspace.messageFilled") : t("workspace.messageMissing") }}</span>
-        </span>
-      </div>
-      <span class="faint">→</span>
-      <div class="gstep">
-        <span class="num">3</span>
-        <span><b>{{ t("workspace.pushStep") }}</b><span class="hint">{{ t("workspace.pushLater") }}</span></span>
-      </div>
+        </div>
+        <span class="faint">→</span>
+        <button
+          type="button"
+          class="gstep"
+          :class="guide.commit.tone"
+          :title="t('workspace.guideFocusMessage')"
+          @click="messageInput?.focus()"
+        >
+          <span class="num">{{ stepBadge(guide.commit.tone, "2") }}</span>
+          <span>
+            <b>{{ t("workspace.writeMessage") }}</b>
+            <span class="hint">{{ guide.commit.hint }}</span>
+          </span>
+        </button>
+        <span class="faint">→</span>
+        <div class="gstep" :class="guide.push.tone">
+          <span class="num">{{ stepBadge(guide.push.tone, "3") }}</span>
+          <span>
+            <b>{{ t("workspace.pushStep") }}</b>
+            <span class="hint">{{ guide.push.hint }}</span>
+          </span>
+        </div>
+      </template>
       <span class="grow"></span>
-      <span class="faint small">{{ t("workspace.stageExplain") }}</span>
+      <span v-if="store.unstagedCount" class="faint small">{{ t("workspace.stageExplain") }}</span>
     </div>
 
     <div class="ws">
@@ -577,6 +633,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
               {{ t("workspace.messageLabel") }}
             </label>
             <n-input
+              ref="messageInput"
               v-model:value="commitMessage"
               type="textarea"
               :rows="5"

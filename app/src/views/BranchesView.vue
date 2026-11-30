@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { NButton, NCheckbox, NInput, useMessage } from "naive-ui";
+import { NButton, NCheckbox, NInput, NModal, useMessage } from "naive-ui";
 import type { BranchInfo } from "@/ipc/types";
 import { localeTag, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
@@ -11,7 +11,7 @@ const message = useMessage();
 const report = useProblemReporter();
 
 const selectedName = ref<string>(store.currentBranch);
-const showCreate = ref(false);
+const createOpen = ref(false);
 const newName = ref("");
 const checkoutAfter = ref(true);
 
@@ -58,7 +58,7 @@ async function create(): Promise<void> {
     await store.createBranch(name, null, checkoutAfter.value);
     selectedName.value = name;
     newName.value = "";
-    showCreate.value = false;
+    createOpen.value = false;
     message.success(t("branches.created", { name }));
   } catch (error) {
     report(error);
@@ -84,29 +84,12 @@ function updateTime(ts: number): string {
   <div class="branches">
     <div class="bleft">
       <div class="bhead">
-        <n-button size="small" type="primary" @click="showCreate = !showCreate">
+        <n-button size="small" type="primary" @click="createOpen = true">
           {{ t("branches.new") }}
         </n-button>
         <span class="right faint small">
           {{ t("branches.counts", { local: localBranches.length, remote: store.branches.length - localBranches.length }) }}
         </span>
-      </div>
-
-      <div v-if="showCreate" class="create-form">
-        <n-input
-          v-model:value="newName"
-          size="small"
-          :placeholder="t('branches.namePlaceholder')"
-          @keyup.enter="create"
-        />
-        <n-checkbox v-model:checked="checkoutAfter">{{ t("branches.checkoutAfter") }}</n-checkbox>
-        <div class="row">
-          <n-button size="small" type="primary" :disabled="!newName.trim()" @click="create">
-            {{ t("branches.create") }}
-          </n-button>
-          <n-button size="small" quaternary @click="showCreate = false">{{ t("common.cancel") }}</n-button>
-          <span class="faint small">{{ t("branches.baseHead") }}</span>
-        </div>
       </div>
 
       <div class="tree">
@@ -225,7 +208,7 @@ function updateTime(ts: number): string {
               <dd>{{ updateTime(selectedBranch.updatedAt) }}</dd>
             </dl>
             <div class="note mt12">
-              {{ t("branches.m0Note") }}
+              {{ t("branches.limits") }}
             </div>
             <div class="cmdbox mt12">
               <span class="text">git branch -vv --all</span>
@@ -244,20 +227,33 @@ function updateTime(ts: number): string {
           <div v-else class="faint small">{{ t("branches.pick") }}</div>
         </div>
       </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <b style="color: var(--text)">{{ t("branches.whyTitle") }}</b>
-        </div>
-        <div class="panel-body faint small" style="line-height: 1.8">
-          <p>
-            {{ t("branches.whyBody1") }}
-          </p>
-          <p class="mt8">
-            {{ t("branches.whyBody2") }}
-          </p>
-        </div>
-      </div>
     </div>
+
+    <n-modal
+      v-model:show="createOpen"
+      preset="card"
+      :title="t('branches.createTitle')"
+      style="width: min(420px, 92vw)"
+    >
+      <div class="col">
+        <n-input
+          v-model:value="newName"
+          :placeholder="t('branches.namePlaceholder')"
+          autofocus
+          @keyup.enter="create"
+        />
+        <n-checkbox v-model:checked="checkoutAfter">{{ t("branches.checkoutAfter") }}</n-checkbox>
+        <span class="faint small">{{ t("branches.baseHead") }}</span>
+      </div>
+      <template #footer>
+        <div class="row">
+          <span class="grow"></span>
+          <n-button size="small" @click="createOpen = false">{{ t("common.cancel") }}</n-button>
+          <n-button size="small" type="primary" :disabled="!newName.trim()" @click="create">
+            {{ t("branches.create") }}
+          </n-button>
+        </div>
+      </template>
+    </n-modal>
   </div>
 </template>

@@ -65,6 +65,8 @@ function entry(
 }
 
 let entries = baseEntries.map((e) => ({ ...e }));
+/** 浏览器预览里克隆出来的仓库，仅存在于内存。 */
+const clonedRepos: RepoSummary[] = [];
 let lastCommit: {
   commits: CommitSummary[];
   entries: StatusEntry[];
@@ -319,11 +321,30 @@ export const mockBackend = {
     };
   },
   async list(): Promise<RepoSummary[]> {
-    return [summary()];
+    return [...clonedRepos.map((repo) => ({ ...repo })), summary()];
   },
   async open(path: string): Promise<RepoSummary> {
     void path;
     return summary();
+  },
+  async clone(url: string, dest: string): Promise<RepoSummary> {
+    void url;
+    const base = summary();
+    const name = dest.split(/[\\/]/).filter(Boolean).pop() || "repo";
+    const created: RepoSummary = {
+      ...base,
+      id: `r-clone-${clonedRepos.length + 1}`,
+      name,
+      path: dest,
+      head: { ...head },
+      staged: 0,
+      unstaged: 0,
+      ahead: 0,
+      behind: 0,
+      stats: base.stats ? { ...base.stats, lastCommitSummary: "从 URL 导入" } : null,
+    };
+    clonedRepos.unshift(created);
+    return { ...created };
   },
   async remove(id: string): Promise<void> {
     void id;
