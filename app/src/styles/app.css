@@ -353,7 +353,7 @@ kbd,
   font-family: inherit;
   cursor: pointer;
 }
-.topnav .navitem .n {
+.topbar .n {
   display: inline-block;
   min-width: 16px;
   text-align: center;
@@ -362,6 +362,11 @@ kbd,
   font-size: 10.5px;
   padding: 0 4px;
   color: var(--text-muted);
+}
+.topbar .n-button .n {
+  margin-left: 5px;
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
+  color: var(--warning);
 }
 .topnav .navitem.active .n {
   background: var(--accent-dim);

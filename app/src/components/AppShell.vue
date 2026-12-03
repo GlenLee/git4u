@@ -337,10 +337,14 @@ async function removeRepo(id: string): Promise<void> {
         ⟳
       </n-button>
       <template v-if="repo.activeRepo">
-        <n-button size="small" quaternary @click="toggleCommit">Commit</n-button>
+        <n-button size="small" quaternary @click="toggleCommit">
+          Commit<span v-if="repo.stagedCount" class="n">{{ repo.stagedCount }}</span>
+        </n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doFetch">Fetch</n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doPull">Pull</n-button>
-        <n-button size="small" quaternary :disabled="syncBusy" @click="doPush">Push</n-button>
+        <n-button size="small" quaternary :disabled="syncBusy" @click="doPush">
+          Push<span v-if="repo.activeRepo?.ahead" class="n">{{ repo.activeRepo.ahead }}</span>
+        </n-button>
       </template>
       <n-button size="small" quaternary :title="ui.isDark ? t('app.toLight') : t('app.toDark')" @click="ui.toggle()">
         {{ ui.isDark ? "☀" : "☾" }}

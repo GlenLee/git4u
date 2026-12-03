@@ -602,6 +602,13 @@ const aiPrompt = computed({
   },
 });
 
+const commitPrefixIcons = computed({
+  get: () => ui.settings.commitPrefixIcons,
+  set: (value: boolean) => {
+    ui.settings.commitPrefixIcons = value;
+  },
+});
+
 function removeCommitType(index: number): void {
   ui.settings.commitTypes.splice(index, 1);
 }
@@ -623,6 +630,7 @@ async function resetSection(): Promise<void> {
   }
   if (activeSection.value === "automation") {
     ui.settings.commitTypes = DEFAULT_COMMIT_TYPES.map((item) => ({ ...item }));
+    ui.settings.commitPrefixIcons = true;
     ui.settings.aiPrompt = defaultSystemPrompt();
     message.success(t("settings.automation.resetDone"));
     return;
@@ -668,9 +676,6 @@ async function resetSection(): Promise<void> {
         <span class="hint">{{ section.hint }}</span>
       </button>
       <div v-if="!filteredSections.length" class="settings-navfoot">{{ t("settings.noMatch") }}</div>
-      <div class="settings-navfoot">
-        {{ t("settings.navFoot") }}
-      </div>
     </nav>
 
     <section class="settings-main">
@@ -1107,6 +1112,9 @@ async function resetSection(): Promise<void> {
             <div class="faint small">
               {{ t("settings.automation.commitFormatHint") }}
             </div>
+            <n-checkbox v-model:checked="commitPrefixIcons" class="mt8">
+              {{ t("settings.automation.commitPrefixIcons") }}
+            </n-checkbox>
             <div
               v-for="(item, index) in commitTypes"
               :key="index"
@@ -1280,6 +1288,7 @@ async function resetSection(): Promise<void> {
 .settings-page {
   display: flex;
   flex: 1;
+  height: 100%;
   min-height: 0;
   min-width: 0;
   background: var(--bg);
@@ -1366,6 +1375,7 @@ async function resetSection(): Promise<void> {
 }
 .settings-body {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 18px 24px 28px;
   max-width: 860px;

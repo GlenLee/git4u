@@ -30,6 +30,8 @@ export interface UiSettings {
   defaultWorkDir: string;
   /** 提交信息类型前缀，按顺序展示在提交面板。 */
   commitTypes: CommitType[];
+  /** 按下的前缀按钮/AI 填写用图标替换文字前缀。 */
+  commitPrefixIcons: boolean;
   /** 自定义 AI 提示词；留空用内置提示词。 */
   aiPrompt: string;
 }
@@ -43,6 +45,7 @@ const UI_DEFAULTS: UiSettings = {
   refreshInterval: 5000,
   defaultWorkDir: "",
   commitTypes: DEFAULT_COMMIT_TYPES,
+  commitPrefixIcons: true,
   aiPrompt: "",
 };
 
@@ -84,6 +87,9 @@ function parseUiSettings(raw: string | null): UiSettings {
       }
       if (typeof parsed.aiPrompt === "string") {
         settings.aiPrompt = parsed.aiPrompt;
+      }
+      if (typeof parsed.commitPrefixIcons === "boolean") {
+        settings.commitPrefixIcons = parsed.commitPrefixIcons;
       }
       if (Array.isArray(parsed.commitTypes)) {
         settings.commitTypes = migrateCommitTypes(

@@ -8,6 +8,7 @@ import type { FileDiff, StatusEntry } from "@/ipc/types";
 import { generateCommitMessage, loadAiConfig } from "@/lib/ai";
 import {
   applyMatchingCommitPrefix,
+  commitTypePrefix,
   withCommitPrefix,
   type CommitType,
 } from "@/lib/commitFormat";
@@ -34,11 +35,17 @@ const runHooks = ref(true);
 const commitMessage = ref("");
 const aiBusy = ref(false);
 const commitTypes = computed(() =>
-  ui.settings.commitTypes.filter((item) => item.prefix.trim()),
+  ui.settings.commitTypes.filter((item) =>
+    commitTypePrefix(item, ui.settings.commitPrefixIcons),
+  ),
 );
 
 function typeLabel(item: CommitType): string {
   return item.label?.trim() || commitTypeLabel(item.name);
+}
+
+function typePrefix(item: CommitType): string {
+  return commitTypePrefix(item, ui.settings.commitPrefixIcons);
 }
 
 function applyPrefix(item: CommitType): void {
@@ -46,6 +53,7 @@ function applyPrefix(item: CommitType): void {
     commitMessage.value,
     item,
     ui.settings.commitTypes,
+    ui.settings.commitPrefixIcons,
   );
 }
 
@@ -348,6 +356,7 @@ async function fillWithAi(): Promise<void> {
     commitMessage.value = applyMatchingCommitPrefix(
       await generateCommitMessage(store.activeId, store.stagedEntries),
       ui.settings.commitTypes,
+      ui.settings.commitPrefixIcons,
     );
     message.success(t("workspace.aiFilled"));
   } catch (error) {
@@ -648,7 +657,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
                 :title="item.name"
                 @click="applyPrefix(item)"
               >
-                <span>{{ item.prefix }}</span>
+                <span>{{ typePrefix(item) }}</span>
                 <span v-if="typeLabel(item)">{{ typeLabel(item) }}</span>
               </button>
             </div>

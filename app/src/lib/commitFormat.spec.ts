@@ -37,9 +37,24 @@ describe("withCommitPrefix", () => {
       "🩹 add login",
     );
   });
+  it("uses the type name as prefix when icons are off", () => {
+    const chore = DEFAULT_COMMIT_TYPES.find((item) => item.name === "chore")!;
+    expect(withCommitPrefix("🔧 bump deps", chore, DEFAULT_COMMIT_TYPES, false)).toBe(
+      "chore: bump deps",
+    );
+    expect(applyMatchingCommitPrefix("docs: update API", DEFAULT_COMMIT_TYPES, false)).toBe(
+      "doc: update API",
+    );
+  });
 });
 
 describe("applyMatchingCommitPrefix", () => {
+  it("matches full-width scope and colon from Chinese AI output", () => {
+    expect(applyMatchingCommitPrefix("chore（依赖）：升级", DEFAULT_COMMIT_TYPES)).toBe(
+      "🔧 升级",
+    );
+  });
+
   it("applies the configured prefix for the generated type", () => {
     expect(applyMatchingCommitPrefix("feat: add login", DEFAULT_COMMIT_TYPES)).toBe(
       "➕ add login",
@@ -49,6 +64,9 @@ describe("applyMatchingCommitPrefix", () => {
     );
     expect(applyMatchingCommitPrefix("perf: cache reads", DEFAULT_COMMIT_TYPES)).toBe(
       "⚡ cache reads",
+    );
+    expect(applyMatchingCommitPrefix("chore: bump deps", DEFAULT_COMMIT_TYPES)).toBe(
+      "🔧 bump deps",
     );
   });
 
@@ -90,6 +108,11 @@ describe("migrateCommitTypes", () => {
       { name: "test", prefix: "✅" },
       { name: "chore", prefix: "🔧" },
     ];
+    expect(migrateCommitTypes(previous)).toEqual(DEFAULT_COMMIT_TYPES);
+  });
+
+  it("adds chore to the default list from before it was added", () => {
+    const previous = DEFAULT_COMMIT_TYPES.filter((item) => item.name !== "chore");
     expect(migrateCommitTypes(previous)).toEqual(DEFAULT_COMMIT_TYPES);
   });
 

@@ -461,7 +461,6 @@ const zh = {
   "settings.windowTitle": "Git4U 设置",
   "settings.search": "搜索设置项…",
   "settings.noMatch": "没有匹配的设置项。",
-  "settings.navFoot": "设置即改即存；不影响仓库与 .gitconfig。",
   "settings.restoreSection": "恢复此节",
   "settings.footerNote": "即改即存 · 不影响仓库与 .gitconfig",
   "settings.reset": "恢复默认",
@@ -529,6 +528,7 @@ const zh = {
   "settings.workspace.resetDone": "已恢复工作区默认",
 
   "settings.automation.commitFormat": "提交信息前缀",
+  "settings.automation.commitPrefixIcons": "前缀替换为图标",
   "settings.automation.commitFormatHint":
     "名称为提交面板上的展示文案；点一下即可套用，AI 填写时也会按类型自动套用。",
   "settings.automation.commitTypeName": "类型",
@@ -545,6 +545,7 @@ const zh = {
   "commitType.doc": "文档修改",
   "commitType.sty": "格式调整",
   "commitType.test": "测试代码",
+  "commitType.chore": "杂项维护",
   "commitType.perf": "性能优化",
   "commitType.build": "构建打包",
   "commitType.release": "版本发布",
@@ -1161,7 +1162,6 @@ const en: Messages = {
   "settings.windowTitle": "Git4U Settings",
   "settings.search": "Search settings…",
   "settings.noMatch": "No matching settings.",
-  "settings.navFoot": "Changes save immediately; repositories and .gitconfig are untouched.",
   "settings.restoreSection": "Reset section",
   "settings.footerNote": "Saves immediately · no repo or .gitconfig changes",
   "settings.reset": "Reset all",
@@ -1231,6 +1231,7 @@ const en: Messages = {
   "settings.workspace.resetDone": "Workspace defaults restored",
 
   "settings.automation.commitFormat": "Commit message prefixes",
+  "settings.automation.commitPrefixIcons": "Replace prefix with icon",
   "settings.automation.commitFormatHint":
     "The name is shown in the commit panel; click one to apply it, or let AI fill apply it by type.",
   "settings.automation.commitTypeName": "Type",
@@ -1247,6 +1248,7 @@ const en: Messages = {
   "commitType.doc": "Docs",
   "commitType.sty": "Formatting",
   "commitType.test": "Tests",
+  "commitType.chore": "Chores",
   "commitType.perf": "Performance",
   "commitType.build": "Build",
   "commitType.release": "Release",
@@ -1439,6 +1441,7 @@ const COMMIT_TYPE_LABELS: Record<string, MessageKey> = {
   doc: "commitType.doc",
   sty: "commitType.sty",
   test: "commitType.test",
+  chore: "commitType.chore",
   perf: "commitType.perf",
   build: "commitType.build",
   release: "commitType.release",
