@@ -211,12 +211,12 @@ function pickDefault(): void {
   void loadDiff();
 }
 
-async function loadDiff(): Promise<void> {
+async function loadDiff(record = true): Promise<void> {
   const current = selection.value;
   if (!current || !store.activeId) return;
   diffLoading.value = true;
   try {
-    diff.value = await api.diff(store.activeId!, current.path, current.staged);
+    diff.value = await api.diff(store.activeId!, current.path, current.staged, !record);
   } catch (error) {
     diff.value = null;
     report(error);
@@ -268,7 +268,7 @@ function iconClass(entry: StatusEntry, staged: boolean): string {
 async function run(action: () => Promise<void>): Promise<boolean> {
   try {
     await action();
-    if (selection.value) await loadDiff();
+    if (selection.value) await loadDiff(false);
     return true;
   } catch (error) {
     report(error);
@@ -333,7 +333,7 @@ async function undoCommit(oid: string): Promise<void> {
     const undone = await store.undoLast(oid);
     if (undone) message.success(t("workspace.undoDone"));
     else message.info(t("workspace.undoNothing"));
-    if (selection.value) await loadDiff();
+    if (selection.value) await loadDiff(false);
   } catch (error) {
     report(error);
   }
@@ -568,7 +568,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
             <button :class="{ on: mode === 'side' }" @click="mode = 'side'">{{ t("workspace.side") }}</button>
             <button :class="{ on: mode === 'unified' }" @click="mode = 'unified'">{{ t("workspace.unified") }}</button>
           </div>
-          <n-button size="tiny" quaternary :disabled="!selection" @click="loadDiff">{{ t("workspace.reloadDiff") }}</n-button>
+          <n-button size="tiny" quaternary :disabled="!selection" @click="loadDiff()">{{ t("workspace.reloadDiff") }}</n-button>
         </div>
         <div v-if="selection && !selection.staged" class="diffhelp">
           <span>💡</span>

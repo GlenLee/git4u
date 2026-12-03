@@ -151,7 +151,7 @@ const actions: Record<
 > = {
   "repo.refresh": ({ repo }) => ({
     label: t("problem.action.refresh"),
-    run: () => repo.refreshAll(true),
+    run: () => repo.refreshAll(true, true),
   }),
   "repo.pick": ({ repo }) => ({
     label: t("problem.action.pick"),

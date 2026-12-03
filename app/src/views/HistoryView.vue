@@ -201,7 +201,7 @@ async function copy(text: string): Promise<void> {
         {{ t("history.unpushedCount", { n: unpushedCount }) }}
       </span>
       <span class="grow"></span>
-      <n-button size="small" quaternary @click="store.refreshAll(true)">⟳ {{ t("common.refresh") }}</n-button>
+      <n-button size="small" quaternary @click="store.refreshAll(true, true)">⟳ {{ t("common.refresh") }}</n-button>
     </div>
 
     <div class="logwrap">

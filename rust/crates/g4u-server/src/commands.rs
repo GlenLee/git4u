@@ -1,15 +1,23 @@
 //! Tauri command 定义（必须位于子模块，见 crate 文档）。
 
 use g4u_model::{
-    AppInfo, BackupRef, BranchListing, CommitDetail, CommitSummary, CredentialEntry,
+    ActivityEntry, AppInfo, BackupRef, BranchListing, CommitDetail, CommitSummary, CredentialEntry,
     CredentialInput, CredentialValidation, EnvReport, EolReport, FileDiff, FileImageDiff,
     FilePreview, G4uError, GitignoreFile, IgnoreMatch, LargeFile, LockReport, ObjectStats, Oid,
-    ProxyEntry, ProxyInput, PushAuditReport, ReflogEntry, RemoteInfo, RepoSettings, RepoStatus,
-    RepoSummary, SecretFinding, SettingsScope, SettingsView, UndoPlan,
+    ProxyEntry, ProxyInput, PushAuditReport, ReflogEntry, RemoteInfo, RepoRefresh, RepoSettings,
+    RepoStatus, RepoSummary, SecretFinding, SettingsScope, SettingsView, UndoPlan,
 };
 use tauri::{Manager, State};
 
-use crate::{blocking, ServerState};
+use crate::{blocking, blocking_logged, ServerState};
+
+macro_rules! logged {
+    ($state:expr, $feature:expr, $repo:expr, |$service:ident| $body:expr) => {{
+        let $service = $state.service.clone();
+        let __logger = $service.clone();
+        blocking_logged(__logger, $feature, $repo, move || $body)
+    }};
+}
 
 #[tauri::command]
 pub async fn app_info(
@@ -32,8 +40,7 @@ pub async fn repo_open(
     state: State<'_, ServerState>,
     path: String,
 ) -> Result<RepoSummary, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.open(&path)).await
+    logged!(state, "open", None, |service| service.open(&path)).await
 }
 
 #[tauri::command]
@@ -42,23 +49,31 @@ pub async fn repo_clone(
     url: String,
     dest: String,
 ) -> Result<RepoSummary, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.clone_repo(&url, &dest)).await
+    logged!(state, "clone", None, |service| service
+        .clone_repo(&url, &dest))
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_remove(state: State<'_, ServerState>, repo_id: String) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.remove(&repo_id)).await
+    logged!(state, "remove", Some(repo_id.clone()), |service| service
+        .remove(&repo_id))
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_status(
     state: State<'_, ServerState>,
     repo_id: String,
+    quiet: Option<bool>,
 ) -> Result<RepoStatus, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.status(&repo_id)).await
+    if quiet == Some(true) {
+        let service = state.service.clone();
+        return blocking(move || service.status(&repo_id)).await;
+    }
+    logged!(state, "status", Some(repo_id.clone()), |service| service
+        .status(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -66,19 +81,46 @@ pub async fn repo_log(
     state: State<'_, ServerState>,
     repo_id: String,
     limit: Option<u32>,
+    quiet: Option<bool>,
 ) -> Result<Vec<CommitSummary>, G4uError> {
-    let service = state.service.clone();
     let limit = limit.unwrap_or(500) as usize;
-    blocking(move || service.log(&repo_id, limit)).await
+    if quiet == Some(true) {
+        let service = state.service.clone();
+        return blocking(move || service.log(&repo_id, limit)).await;
+    }
+    logged!(state, "log", Some(repo_id.clone()), |service| service
+        .log(&repo_id, limit))
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_branches(
     state: State<'_, ServerState>,
     repo_id: String,
+    quiet: Option<bool>,
 ) -> Result<BranchListing, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.branches(&repo_id)).await
+    if quiet == Some(true) {
+        let service = state.service.clone();
+        return blocking(move || service.branches(&repo_id)).await;
+    }
+    logged!(state, "branches", Some(repo_id.clone()), |service| service
+        .branches(&repo_id))
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_refresh(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    quiet: Option<bool>,
+) -> Result<RepoRefresh, G4uError> {
+    if quiet == Some(true) {
+        let service = state.service.clone();
+        return blocking(move || service.refresh(&repo_id)).await;
+    }
+    logged!(state, "refresh", Some(repo_id.clone()), |service| service
+        .refresh(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -87,9 +129,15 @@ pub async fn repo_diff(
     repo_id: String,
     path: String,
     staged: bool,
+    quiet: Option<bool>,
 ) -> Result<FileDiff, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.diff(&repo_id, &path, staged)).await
+    if quiet == Some(true) {
+        let service = state.service.clone();
+        return blocking(move || service.diff(&repo_id, &path, staged)).await;
+    }
+    logged!(state, "diff", Some(repo_id.clone()), |service| service
+        .diff(&repo_id, &path, staged))
+    .await
 }
 
 #[tauri::command]
@@ -97,8 +145,10 @@ pub async fn repo_gitignore(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<GitignoreFile, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.gitignore(&repo_id)).await
+    logged!(state, "gitignore.read", Some(repo_id.clone()), |service| {
+        service.gitignore(&repo_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -108,8 +158,10 @@ pub async fn repo_write_gitignore(
     content: String,
     append: bool,
 ) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.write_gitignore(&repo_id, &content, append)).await
+    logged!(state, "gitignore.write", Some(repo_id.clone()), |service| {
+        service.write_gitignore(&repo_id, &content, append)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -117,8 +169,9 @@ pub async fn repo_files(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<Vec<String>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.files(&repo_id)).await
+    logged!(state, "files", Some(repo_id.clone()), |service| service
+        .files(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -127,8 +180,9 @@ pub async fn repo_file_preview(
     repo_id: String,
     path: String,
 ) -> Result<FilePreview, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.file_preview(&repo_id, &path)).await
+    logged!(state, "preview", Some(repo_id.clone()), |service| service
+        .file_preview(&repo_id, &path))
+    .await
 }
 
 #[tauri::command]
@@ -137,8 +191,9 @@ pub async fn repo_tree_files(
     repo_id: String,
     revision: String,
 ) -> Result<Vec<String>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.tree_files(&repo_id, &revision)).await
+    logged!(state, "tree", Some(repo_id.clone()), |service| service
+        .tree_files(&repo_id, &revision))
+    .await
 }
 
 #[tauri::command]
@@ -148,8 +203,10 @@ pub async fn repo_ref_file_preview(
     revision: String,
     path: String,
 ) -> Result<FilePreview, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.ref_file_preview(&repo_id, &revision, &path)).await
+    logged!(state, "refPreview", Some(repo_id.clone()), |service| {
+        service.ref_file_preview(&repo_id, &revision, &path)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -158,8 +215,9 @@ pub async fn repo_file_image(
     repo_id: String,
     path: String,
 ) -> Result<Option<String>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.file_image(&repo_id, &path)).await
+    logged!(state, "image", Some(repo_id.clone()), |service| service
+        .file_image(&repo_id, &path))
+    .await
 }
 
 #[tauri::command]
@@ -169,8 +227,9 @@ pub async fn repo_file_image_diff(
     path: String,
     staged: bool,
 ) -> Result<FileImageDiff, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.file_image_diff(&repo_id, &path, staged)).await
+    logged!(state, "imageDiff", Some(repo_id.clone()), |service| service
+        .file_image_diff(&repo_id, &path, staged))
+    .await
 }
 
 #[tauri::command]
@@ -179,8 +238,9 @@ pub async fn repo_large_files(
     repo_id: String,
     limit: usize,
 ) -> Result<Vec<LargeFile>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.large_files(&repo_id, limit)).await
+    logged!(state, "large", Some(repo_id.clone()), |service| service
+        .large_files(&repo_id, limit))
+    .await
 }
 
 #[tauri::command]
@@ -188,8 +248,9 @@ pub async fn repo_backup_refs(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<Vec<BackupRef>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.backup_refs(&repo_id)).await
+    logged!(state, "backups", Some(repo_id.clone()), |service| service
+        .backup_refs(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -198,8 +259,9 @@ pub async fn repo_check_ignore(
     repo_id: String,
     path: String,
 ) -> Result<Option<IgnoreMatch>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.ignore_check(&repo_id, &path)).await
+    logged!(state, "ignore", Some(repo_id.clone()), |service| service
+        .ignore_check(&repo_id, &path))
+    .await
 }
 
 #[tauri::command]
@@ -207,8 +269,9 @@ pub async fn repo_eol_report(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<EolReport, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.eol_report(&repo_id)).await
+    logged!(state, "eol", Some(repo_id.clone()), |service| service
+        .eol_report(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -216,14 +279,16 @@ pub async fn repo_object_stats(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<ObjectStats, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.object_stats(&repo_id)).await
+    logged!(state, "objects", Some(repo_id.clone()), |service| service
+        .object_stats(&repo_id))
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_fsck(state: State<'_, ServerState>, repo_id: String) -> Result<String, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.fsck(&repo_id)).await
+    logged!(state, "fsck", Some(repo_id.clone()), |service| service
+        .fsck(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -232,8 +297,9 @@ pub async fn repo_reflog(
     repo_id: String,
     limit: usize,
 ) -> Result<Vec<ReflogEntry>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.reflog(&repo_id, limit)).await
+    logged!(state, "reflog", Some(repo_id.clone()), |service| service
+        .reflog(&repo_id, limit))
+    .await
 }
 
 #[tauri::command]
@@ -241,8 +307,9 @@ pub async fn repo_lock_report(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<LockReport, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.lock_report(&repo_id)).await
+    logged!(state, "locks", Some(repo_id.clone()), |service| service
+        .lock_report(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -250,8 +317,9 @@ pub async fn repo_env_report(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<EnvReport, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.env_report(&repo_id)).await
+    logged!(state, "env", Some(repo_id.clone()), |service| service
+        .env_report(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -260,8 +328,9 @@ pub async fn repo_secret_scan(
     repo_id: String,
     limit: usize,
 ) -> Result<Vec<SecretFinding>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.secret_scan(&repo_id, limit)).await
+    logged!(state, "secrets", Some(repo_id.clone()), |service| service
+        .secret_scan(&repo_id, limit))
+    .await
 }
 
 #[tauri::command]
@@ -270,8 +339,10 @@ pub async fn repo_commit_detail(
     repo_id: String,
     oid: String,
 ) -> Result<CommitDetail, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.commit_detail(&repo_id, &oid)).await
+    logged!(state, "commitDetail", Some(repo_id.clone()), |service| {
+        service.commit_detail(&repo_id, &oid)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -280,8 +351,9 @@ pub async fn index_stage(
     repo_id: String,
     paths: Vec<String>,
 ) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.stage(&repo_id, &paths)).await
+    logged!(state, "stage", Some(repo_id.clone()), |service| service
+        .stage(&repo_id, &paths))
+    .await
 }
 
 #[tauri::command]
@@ -290,8 +362,9 @@ pub async fn index_unstage(
     repo_id: String,
     paths: Vec<String>,
 ) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.unstage(&repo_id, &paths)).await
+    logged!(state, "unstage", Some(repo_id.clone()), |service| service
+        .unstage(&repo_id, &paths))
+    .await
 }
 
 #[tauri::command]
@@ -302,8 +375,9 @@ pub async fn commit_create(
     amend: bool,
     run_hooks: bool,
 ) -> Result<Oid, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.commit(&repo_id, &message, amend, run_hooks)).await
+    logged!(state, "commit", Some(repo_id.clone()), |service| service
+        .commit(&repo_id, &message, amend, run_hooks))
+    .await
 }
 
 #[tauri::command]
@@ -312,8 +386,9 @@ pub async fn repo_undo_last(
     repo_id: String,
     expected_after: String,
 ) -> Result<Option<Oid>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.undo_last(&repo_id, &expected_after)).await
+    logged!(state, "undoLast", Some(repo_id.clone()), |service| service
+        .undo_last(&repo_id, &expected_after))
+    .await
 }
 
 #[tauri::command]
@@ -323,8 +398,9 @@ pub async fn repo_undo_to(
     target_oid: String,
     dry_run: bool,
 ) -> Result<UndoPlan, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.undo_to(&repo_id, &target_oid, dry_run)).await
+    logged!(state, "undoTo", Some(repo_id.clone()), |service| service
+        .undo_to(&repo_id, &target_oid, dry_run))
+    .await
 }
 
 #[tauri::command]
@@ -333,8 +409,9 @@ pub async fn branch_checkout(
     repo_id: String,
     name: String,
 ) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.checkout_branch(&repo_id, &name)).await
+    logged!(state, "checkout", Some(repo_id.clone()), |service| service
+        .checkout_branch(&repo_id, &name))
+    .await
 }
 
 #[tauri::command]
@@ -345,8 +422,10 @@ pub async fn branch_create(
     start: Option<String>,
     checkout: bool,
 ) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.create_branch(&repo_id, &name, start.as_deref(), checkout)).await
+    logged!(state, "branchCreate", Some(repo_id.clone()), |service| {
+        service.create_branch(&repo_id, &name, start.as_deref(), checkout)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -374,8 +453,9 @@ pub async fn repo_remotes(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<Vec<RemoteInfo>, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.remotes(&repo_id)).await
+    logged!(state, "remotes", Some(repo_id.clone()), |service| service
+        .remotes(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -383,15 +463,22 @@ pub async fn repo_fetch(
     state: State<'_, ServerState>,
     repo_id: String,
     remote: Option<String>,
+    quiet: Option<bool>,
 ) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.fetch(&repo_id, remote.as_deref())).await
+    if quiet == Some(true) {
+        let service = state.service.clone();
+        return blocking(move || service.fetch(&repo_id, remote.as_deref())).await;
+    }
+    logged!(state, "fetch", Some(repo_id.clone()), |service| service
+        .fetch(&repo_id, remote.as_deref()))
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_pull(state: State<'_, ServerState>, repo_id: String) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.pull(&repo_id)).await
+    logged!(state, "pull", Some(repo_id.clone()), |service| service
+        .pull(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -399,8 +486,9 @@ pub async fn repo_push_audit(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<PushAuditReport, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.push_audit(&repo_id)).await
+    logged!(state, "pushAudit", Some(repo_id.clone()), |service| service
+        .push_audit(&repo_id))
+    .await
 }
 
 #[tauri::command]
@@ -411,8 +499,9 @@ pub async fn repo_push(
     set_upstream: bool,
     allow_risky: bool,
 ) -> Result<(), G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.push(&repo_id, remote.as_deref(), set_upstream, allow_risky)).await
+    logged!(state, "push", Some(repo_id.clone()), |service| service
+        .push(&repo_id, remote.as_deref(), set_upstream, allow_risky))
+    .await
 }
 
 #[tauri::command]
@@ -444,8 +533,13 @@ pub async fn credential_validate(
     repo_id: String,
     id: String,
 ) -> Result<CredentialValidation, G4uError> {
-    let service = state.service.clone();
-    blocking(move || service.validate_credential(&repo_id, &id)).await
+    logged!(
+        state,
+        "credentialValidate",
+        Some(repo_id.clone()),
+        |service| service.validate_credential(&repo_id, &id)
+    )
+    .await
 }
 
 #[tauri::command]
@@ -477,8 +571,30 @@ pub async fn repo_cleanup_backups(
     state: State<'_, ServerState>,
     repo_id: String,
 ) -> Result<usize, G4uError> {
+    logged!(state, "cleanupBackups", Some(repo_id.clone()), |service| {
+        service.cleanup_backups(&repo_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn activity_log(
+    state: State<'_, ServerState>,
+    limit: Option<u32>,
+) -> Result<Vec<ActivityEntry>, G4uError> {
     let service = state.service.clone();
-    blocking(move || service.cleanup_backups(&repo_id)).await
+    let limit = limit.unwrap_or(300) as usize;
+    blocking(move || Ok(service.activity_log(limit))).await
+}
+
+#[tauri::command]
+pub async fn activity_clear(state: State<'_, ServerState>) -> Result<(), G4uError> {
+    let service = state.service.clone();
+    blocking(move || {
+        service.clear_activity();
+        Ok(())
+    })
+    .await
 }
 
 fn push_query_param(params: &mut Vec<String>, key: &str, value: Option<&str>) {

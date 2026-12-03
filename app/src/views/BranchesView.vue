@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { NButton, NCheckbox, NInput, NModal, useMessage } from "naive-ui";
 import { api } from "@/ipc";
-import type { BranchInfo, FilePreview } from "@/ipc/types";
+import type { BranchInfo, CommitDetail, FilePreview, TagInfo } from "@/ipc/types";
 import { buildPathTree, flattenPathTree } from "@/lib/fileTree";
 import { highlightCode } from "@/lib/highlight";
 import { localeTag, t } from "@/lib/i18n";
@@ -26,7 +26,17 @@ const dirtyCount = computed(
 const selectedBranch = computed<BranchInfo | null>(
   () => store.branches.find((b) => b.name === selectedName.value) ?? null,
 );
+const selectedTag = computed<TagInfo | null>(() => {
+  const name = selectedName.value.startsWith("tag:") ? selectedName.value.slice(4) : "";
+  return store.tags.find((tag) => tag.name === name) ?? null;
+});
 const tab = ref<"detail" | "files">("detail");
+const detail = ref<CommitDetail | null>(null);
+const detailLoading = ref(false);
+let detailSeq = 0;
+const detailOid = computed(
+  () => selectedBranch.value?.oid ?? selectedTag.value?.targetOid ?? "",
+);
 const refName = computed(() => {
   if (selectedBranch.value) return selectedBranch.value.fullName;
   if (selectedName.value.startsWith("tag:")) return `refs/tags/${selectedName.value.slice(4)}`;
@@ -62,18 +72,61 @@ const remoteGroups = computed(() => {
 });
 
 watch(
-  () => store.branches,
-  (list) => {
-    if (!selectedName.value || !list.some((b) => b.name === selectedName.value)) {
+  [() => store.branches, () => store.tags],
+  ([list]) => {
+    const isTag = store.tags.some((tag) => `tag:${tag.name}` === selectedName.value);
+    if (
+      !selectedName.value ||
+      (!isTag && !list.some((b) => b.name === selectedName.value))
+    ) {
       selectedName.value = store.currentBranch || list[0]?.name || "";
     }
   },
   { immediate: true },
 );
 
+watch(detailOid, (oid) => void loadDetail(oid), { immediate: true });
+
 watch([refName, tab], () => {
   if (tab.value === "files") void loadRefTree();
 });
+
+async function loadDetail(oid: string): Promise<void> {
+  const id = store.activeId;
+  if (!id || !oid) {
+    detail.value = null;
+    return;
+  }
+  const seq = ++detailSeq;
+  detailLoading.value = true;
+  try {
+    const next = await api.detail(id, oid);
+    if (seq === detailSeq) detail.value = next;
+  } catch (error) {
+    if (seq === detailSeq) {
+      detail.value = null;
+      report(error);
+    }
+  } finally {
+    if (seq === detailSeq) detailLoading.value = false;
+  }
+}
+
+const detailAdditions = computed(
+  () => detail.value?.files.reduce((sum, file) => sum + file.additions, 0) ?? 0,
+);
+const detailDeletions = computed(
+  () => detail.value?.files.reduce((sum, file) => sum + file.deletions, 0) ?? 0,
+);
+const detailParents = computed(
+  () => detail.value?.commit.parents.map((oid) => oid.slice(0, 7)).join(" ") ?? "",
+);
+const taggerText = computed(() => {
+  const tag = selectedTag.value;
+  if (!tag?.taggerName) return "";
+  return tag.taggerEmail ? `${tag.taggerName} <${tag.taggerEmail}>` : tag.taggerName;
+});
+const tagBody = computed(() => (selectedTag.value?.isAnnotated ? selectedTag.value.tagBody : ""));
 
 async function loadRefTree(): Promise<void> {
   const id = store.activeId;
@@ -192,6 +245,14 @@ function updateTime(ts: number): string {
   if (!ts) return "—";
   return new Date(ts * 1000).toLocaleString(localeTag(), { hour12: false });
 }
+
+function fileLetter(change: string): string {
+  if (change === "added") return "A";
+  if (change === "deleted") return "D";
+  if (change === "renamed") return "R";
+  if (change === "copied") return "C";
+  return "M";
+}
 </script>
 
 <template>
@@ -270,7 +331,7 @@ function updateTime(ts: number): string {
         >
           <span class="gicon">🏷</span>
           <span class="bname grow ellipsis">{{ tag.name }}</span>
-          <span class="chash">{{ tag.oid.slice(0, 7) }}</span>
+          <span class="chash" :title="t('branches.targetCommit')">{{ tag.targetOid.slice(0, 7) }}</span>
         </div>
       </div>
     </div>
@@ -392,39 +453,111 @@ function updateTime(ts: number): string {
               </div>
             </div>
           </div>
-          <template v-else-if="selectedBranch">
+          <template v-else-if="selectedBranch || selectedTag">
             <dl class="branch-facts">
-              <dt>{{ t("branches.name") }}</dt>
-              <dd class="mono">{{ selectedBranch.name }}</dd>
-              <dt>{{ t("branches.type") }}</dt>
-              <dd>{{ selectedBranch.isRemote ? t("branches.remoteTracking") : t("branches.local") }}</dd>
-              <dt>{{ t("branches.current") }}</dt>
-              <dd>{{ selectedBranch.isCurrent ? t("branches.currentYes") : t("branches.currentNo") }}</dd>
-              <dt>{{ t("branches.commit") }}</dt>
-              <dd class="mono">{{ selectedBranch.oid }}</dd>
-              <dt>{{ t("branches.upstream") }}</dt>
-              <dd class="mono">{{ selectedBranch.upstream ?? t("branches.notSet") }}</dd>
-              <dt>{{ t("branches.tracking") }}</dt>
-              <dd>{{ selectedBranch.track ?? "—" }}</dd>
-              <dt>{{ t("branches.lastCommit") }}</dt>
-              <dd>{{ updateTime(selectedBranch.updatedAt) }}</dd>
+              <template v-if="selectedBranch">
+                <dt>{{ t("branches.name") }}</dt>
+                <dd class="mono">{{ selectedBranch.name }}</dd>
+                <dt>{{ t("branches.type") }}</dt>
+                <dd>{{ selectedBranch.isRemote ? t("branches.remoteTracking") : t("branches.local") }}</dd>
+                <dt>{{ t("branches.current") }}</dt>
+                <dd>{{ selectedBranch.isCurrent ? t("branches.currentYes") : t("branches.currentNo") }}</dd>
+                <dt>{{ t("branches.commit") }}</dt>
+                <dd class="mono">{{ selectedBranch.oid }}</dd>
+                <dt>{{ t("branches.upstream") }}</dt>
+                <dd class="mono">{{ selectedBranch.upstream ?? t("branches.notSet") }}</dd>
+                <dt>{{ t("branches.tracking") }}</dt>
+                <dd>{{ selectedBranch.track ?? "—" }}</dd>
+                <dt>{{ t("branches.aheadBehind") }}</dt>
+                <dd>
+                  ↑ {{ selectedBranch.ahead }} · ↓ {{ selectedBranch.behind }}
+                  <span v-if="selectedBranch.gone" class="badge b-red">{{ t("branches.gone") }}</span>
+                </dd>
+              </template>
+              <template v-else-if="selectedTag">
+                <dt>{{ t("branches.name") }}</dt>
+                <dd class="mono">{{ selectedTag.name }}</dd>
+                <dt>{{ t("branches.type") }}</dt>
+                <dd>
+                  {{ selectedTag.isAnnotated ? t("branches.annotatedTag") : t("branches.lightweightTag") }}
+                </dd>
+                <dt>{{ t("branches.tagObject") }}</dt>
+                <dd class="mono">{{ selectedTag.oid }}</dd>
+                <dt>{{ t("branches.targetCommit") }}</dt>
+                <dd class="mono">{{ selectedTag.targetOid }}</dd>
+                <dt>{{ t("branches.tagger") }}</dt>
+                <dd>{{ taggerText || "—" }}</dd>
+                <dt>{{ t("branches.tagDate") }}</dt>
+                <dd>{{ updateTime(selectedTag.taggerAt) }}</dd>
+                <template v-if="selectedTag.isAnnotated">
+                  <dt>{{ t("branches.tagMessage") }}</dt>
+                  <dd>{{ selectedTag.subject || "—" }}</dd>
+                </template>
+              </template>
             </dl>
-            <div class="note mt12">
-              {{ t("branches.limits") }}
-            </div>
-            <div class="cmdbox mt12">
+            <p v-if="tagBody" class="muted small mt8" style="white-space: pre-wrap">
+              {{ tagBody }}
+            </p>
+
+            <h3 class="mt12">{{ t("branches.commitInfo") }}</h3>
+            <div v-if="detailLoading" class="faint small">{{ t("history.loadingDetail") }}</div>
+            <template v-else-if="detail">
+              <div class="row mb8">
+                <span class="grow" style="color: var(--text); font-weight: 600">
+                  {{ detail.commit.summary }}
+                </span>
+                <span
+                  class="badge"
+                  :class="detail.commit.pushed ? 'plain' : 'b-yellow'"
+                  :title="detail.commit.pushed ? t('history.pushedTitle') : t('history.unpushedTitle')"
+                >
+                  {{ detail.commit.pushed ? t("history.pushed") : t("history.unpushed") }}
+                </span>
+              </div>
+              <p v-if="detail.body" class="muted small mb8" style="white-space: pre-wrap">
+                {{ detail.body }}
+              </p>
+              <dl class="branch-facts">
+                <dt>{{ t("history.author") }}</dt>
+                <dd>{{ detail.commit.authorName }} &lt;{{ detail.commit.authorEmail }}&gt;</dd>
+                <dt>{{ t("branches.commitTime") }}</dt>
+                <dd>{{ updateTime(detail.commit.committedAt) }}</dd>
+                <dt>{{ t("history.parents", { n: detail.commit.parents.length }) }}</dt>
+                <dd class="mono">{{ detailParents || "—" }}</dd>
+                <dt>{{ t("history.changes") }}</dt>
+                <dd>
+                  {{ t("history.files", { n: detail.files.length }) }}
+                  <span class="fstat">
+                    <span class="add">+{{ detailAdditions }}</span>
+                    <span class="del">−{{ detailDeletions }}</span>
+                  </span>
+                </dd>
+              </dl>
+              <div class="detail-files mt12">
+                <div v-for="file in detail.files" :key="file.path" class="fitem">
+                  <span
+                    class="ficon"
+                    :class="fileLetter(file.change) === 'A' ? 'a' : fileLetter(file.change) === 'D' ? 'd' : 'm'"
+                  >
+                    {{ fileLetter(file.change) }}
+                  </span>
+                  <span class="fname grow ellipsis" :title="file.path">{{ file.path }}</span>
+                  <span class="fstat">
+                    <span v-if="file.additions" class="add">+{{ file.additions }}</span>
+                    <span v-if="file.deletions" class="del">−{{ file.deletions }}</span>
+                  </span>
+                </div>
+                <div v-if="!detail.files.length" class="faint small" style="padding: 8px 10px">
+                  {{ t("history.noFiles") }}
+                </div>
+              </div>
+            </template>
+
+            <div v-if="selectedBranch" class="note mt12">{{ t("branches.limits") }}</div>
+            <div v-if="selectedBranch" class="cmdbox mt12">
               <span class="text">git branch -vv --all</span>
               <button class="copy" @click="copy('git branch -vv --all')">{{ t("common.copy") }}</button>
             </div>
-          </template>
-          <template v-else-if="selectedName.startsWith('tag:')">
-            <div class="faint small">
-              {{ t("branches.tagPoints", { name: selectedName.slice(4) }) }}
-              <span class="mono">
-                {{ store.tags.find((t) => t.name === selectedName.slice(4))?.oid ?? "—" }}
-              </span>
-            </div>
-            <div class="note mt12">{{ t("branches.tagLater") }}</div>
           </template>
           <div v-else class="faint small">{{ t("branches.pick") }}</div>
         </div>

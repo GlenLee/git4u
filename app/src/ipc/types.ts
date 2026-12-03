@@ -330,7 +330,13 @@ export interface BranchInfo {
 export interface TagInfo {
   name: string;
   oid: string;
+  targetOid: string;
+  isAnnotated: boolean;
+  taggerName: string | null;
+  taggerEmail: string | null;
+  taggerAt: number;
   subject: string;
+  tagBody: string;
 }
 
 export interface BranchListing {
@@ -363,4 +369,29 @@ export interface FileDiff {
   additions: number;
   deletions: number;
   hunks: DiffHunk[];
+}
+
+export interface CommandTrace {
+  command: string;
+  success: boolean;
+  exitCode: number | null;
+  durationMs: number;
+}
+
+export interface ActivityEntry {
+  at: number;
+  /** 稳定的功能 code，由前端翻译。 */
+  feature: string;
+  repoId: string | null;
+  repoPath: string | null;
+  success: boolean;
+  durationMs: number;
+  commands: CommandTrace[];
+  error: string | null;
+}
+
+export interface RepoRefresh {
+  status: RepoStatus;
+  log: CommitSummary[];
+  branches: BranchListing;
 }

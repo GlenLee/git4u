@@ -25,6 +25,7 @@ pub fn run() {
             g4u_server::commands::repo_status,
             g4u_server::commands::repo_log,
             g4u_server::commands::repo_branches,
+            g4u_server::commands::repo_refresh,
             g4u_server::commands::repo_diff,
             g4u_server::commands::repo_gitignore,
             g4u_server::commands::repo_write_gitignore,
@@ -67,6 +68,8 @@ pub fn run() {
             g4u_server::commands::settings_delete_proxy,
             g4u_server::commands::settings_reset,
             g4u_server::commands::repo_cleanup_backups,
+            g4u_server::commands::activity_log,
+            g4u_server::commands::activity_clear,
             g4u_server::commands::open_settings_window,
             g4u_server::commands::close_settings_window,
         ])

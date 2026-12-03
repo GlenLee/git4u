@@ -4,6 +4,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { t } from "@/lib/i18n";
 import { mockBackend } from "./mock";
 import type {
+  ActivityEntry,
   AppInfo,
   BackupRef,
   BranchListing,
@@ -28,6 +29,7 @@ import type {
   PushAuditReport,
   ReflogEntry,
   RemoteInfo,
+  RepoRefresh,
   RepoSettings,
   RepoStatus,
   RepoSummary,
@@ -45,10 +47,11 @@ interface Backend {
   open(path: string): Promise<RepoSummary>;
   clone(url: string, dest: string): Promise<RepoSummary>;
   remove(id: string): Promise<void>;
-  status(repoId: string): Promise<RepoStatus>;
-  log(repoId: string, limit?: number): Promise<CommitSummary[]>;
-  branches(repoId: string): Promise<BranchListing>;
-  diff(repoId: string, path: string, staged: boolean): Promise<FileDiff>;
+  status(repoId: string, quiet?: boolean): Promise<RepoStatus>;
+  log(repoId: string, limit?: number, quiet?: boolean): Promise<CommitSummary[]>;
+  branches(repoId: string, quiet?: boolean): Promise<BranchListing>;
+  refresh(repoId: string, quiet?: boolean): Promise<RepoRefresh>;
+  diff(repoId: string, path: string, staged: boolean, quiet?: boolean): Promise<FileDiff>;
   gitignore(repoId: string): Promise<GitignoreFile>;
   writeGitignore(repoId: string, content: string, append: boolean): Promise<void>;
   files(repoId: string): Promise<string[]>;
@@ -87,7 +90,7 @@ interface Backend {
     settings: RepoSettings,
   ): Promise<SettingsView>;
   remotes(repoId: string): Promise<RemoteInfo[]>;
-  fetch(repoId: string, remote?: string | null): Promise<void>;
+  fetch(repoId: string, remote?: string | null, quiet?: boolean): Promise<void>;
   pull(repoId: string): Promise<void>;
   pushAudit(repoId: string): Promise<PushAuditReport>;
   push(
@@ -104,6 +107,8 @@ interface Backend {
   deleteProxy(id: string): Promise<ProxyEntry[]>;
   resetRepoSettings(): Promise<SettingsView>;
   cleanupBackups(repoId: string): Promise<number>;
+  activity(limit?: number): Promise<ActivityEntry[]>;
+  clearActivity(): Promise<void>;
 }
 
 const tauriBackend: Backend = {
@@ -112,10 +117,15 @@ const tauriBackend: Backend = {
   open: (path) => invoke<RepoSummary>("repo_open", { path }),
   clone: (url, dest) => invoke<RepoSummary>("repo_clone", { url, dest }),
   remove: (repoId) => invoke<void>("repo_remove", { repoId }),
-  status: (repoId) => invoke<RepoStatus>("repo_status", { repoId }),
-  log: (repoId, limit) => invoke<CommitSummary[]>("repo_log", { repoId, limit }),
-  branches: (repoId) => invoke<BranchListing>("repo_branches", { repoId }),
-  diff: (repoId, path, staged) => invoke<FileDiff>("repo_diff", { repoId, path, staged }),
+  status: (repoId, quiet) => invoke<RepoStatus>("repo_status", { repoId, quiet: quiet ?? false }),
+  log: (repoId, limit, quiet) =>
+    invoke<CommitSummary[]>("repo_log", { repoId, limit, quiet: quiet ?? false }),
+  branches: (repoId, quiet) =>
+    invoke<BranchListing>("repo_branches", { repoId, quiet: quiet ?? false }),
+  refresh: (repoId, quiet) =>
+    invoke<RepoRefresh>("repo_refresh", { repoId, quiet: quiet ?? false }),
+  diff: (repoId, path, staged, quiet) =>
+    invoke<FileDiff>("repo_diff", { repoId, path, staged, quiet: quiet ?? false }),
   gitignore: (repoId) => invoke<GitignoreFile>("repo_gitignore", { repoId }),
   writeGitignore: (repoId, content, append) =>
     invoke<void>("repo_write_gitignore", { repoId, content, append }),
@@ -154,7 +164,8 @@ const tauriBackend: Backend = {
   saveSettings: (scope, repoId, settings) =>
     invoke<SettingsView>("repo_save_settings", { scope, repoId, settings }),
   remotes: (repoId) => invoke<RemoteInfo[]>("repo_remotes", { repoId }),
-  fetch: (repoId, remote) => invoke<void>("repo_fetch", { repoId, remote: remote ?? null }),
+  fetch: (repoId, remote, quiet) =>
+    invoke<void>("repo_fetch", { repoId, remote: remote ?? null, quiet: quiet ?? false }),
   pull: (repoId) => invoke<void>("repo_pull", { repoId }),
   pushAudit: (repoId) => invoke<PushAuditReport>("repo_push_audit", { repoId }),
   push: (repoId, remote, setUpstream, allowRisky) =>
@@ -168,6 +179,8 @@ const tauriBackend: Backend = {
   deleteProxy: (id) => invoke<ProxyEntry[]>("settings_delete_proxy", { id }),
   resetRepoSettings: () => invoke<SettingsView>("settings_reset"),
   cleanupBackups: (repoId) => invoke<number>("repo_cleanup_backups", { repoId }),
+  activity: (limit) => invoke<ActivityEntry[]>("activity_log", { limit }),
+  clearActivity: () => invoke<void>("activity_clear"),
 };
 
 const backend = isTauri ? tauriBackend : mockBackend;

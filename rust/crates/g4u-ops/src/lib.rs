@@ -15,16 +15,19 @@ use std::sync::{Arc, Mutex};
 use g4u_core::{git_version, AskpassCredential, GitRead, GitWrite, SystemGit};
 use g4u_cred::CredentialStore;
 use g4u_model::{
-    suggest, suggest_target, AppInfo, AuditFinding, BackupRef, BranchListing, CommitDetail,
-    CommitSummary, CredentialEntry, CredentialInput, CredentialValidation, EnvReport, EolReport,
-    ErrorKind, FileDiff, FileImageDiff, FilePreview, G4uError, GitignoreFile, IgnoreMatch,
-    LargeFile, LockInfo, LockReport, ObjectStats, Oid, ProxyEntry, ProxyInput, PushAuditReport,
-    ReflogEntry, RemoteInfo, RepoId, RepoSettings, RepoStatus, RepoSummary, Risk, SecretFinding,
-    SettingsScope, SettingsView, UndoPlan,
+    suggest, suggest_target, ActivityEntry, AppInfo, AuditFinding, BackupRef, BranchListing,
+    CommandTrace, CommitDetail, CommitSummary, CredentialEntry, CredentialInput,
+    CredentialValidation, EnvReport, EolReport, ErrorKind, FileDiff, FileImageDiff, FilePreview,
+    G4uError, GitignoreFile, IgnoreMatch, LargeFile, LockInfo, LockReport, ObjectStats, Oid,
+    ProxyEntry, ProxyInput, PushAuditReport, ReflogEntry, RemoteInfo, RepoId, RepoRefresh,
+    RepoSettings, RepoStatus, RepoSummary, Risk, SecretFinding, SettingsScope, SettingsView,
+    UndoPlan,
 };
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use url::Url;
+
+pub use g4u_core::{begin_command_capture, finish_command_capture};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct SettingsFile {
@@ -117,6 +120,69 @@ impl RepoService {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    fn activity_path(&self) -> PathBuf {
+        self.state_dir.join("activity.jsonl")
+    }
+
+    /// 记录一次用户操作；写日志失败不能影响操作本身。
+    pub fn record_activity(
+        &self,
+        feature: &str,
+        repo: Option<RepoId>,
+        duration_ms: u64,
+        commands: Vec<CommandTrace>,
+        success: bool,
+        error: Option<String>,
+    ) {
+        let repo_path = repo.as_ref().and_then(|id| {
+            let paths = self.paths.lock().unwrap();
+            paths
+                .iter()
+                .find(|path| repo_id(path) == *id)
+                .map(|path| canonical(Path::new(path)))
+        });
+        let entry = ActivityEntry {
+            at: now_ms(),
+            feature: feature.to_string(),
+            repo_id: repo,
+            repo_path,
+            success,
+            duration_ms,
+            commands,
+            error,
+        };
+        let Ok(line) = serde_json::to_string(&entry) else {
+            return;
+        };
+        let _ = fs::create_dir_all(&self.state_dir);
+        // shortcut: 追加写，不做轮转；日志量按操作数缓慢增长。
+        let _ = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.activity_path())
+            .and_then(|mut file| writeln!(file, "{line}"));
+    }
+
+    /// 返回最近的操作日志，新的在前。
+    pub fn activity_log(&self, limit: usize) -> Vec<ActivityEntry> {
+        let mut entries: Vec<ActivityEntry> = fs::read_to_string(self.activity_path())
+            .map(|text| {
+                text.lines()
+                    .filter_map(|line| serde_json::from_str(line).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if entries.len() > limit {
+            entries.drain(..entries.len() - limit);
+        }
+        entries.reverse();
+        entries
+    }
+
+    pub fn clear_activity(&self) {
+        let _ = fs::write(self.activity_path(), "");
     }
 
     // -----------------------------------------------------------------------
@@ -333,6 +399,14 @@ impl RepoService {
 
     pub fn branches(&self, id: &str) -> Result<BranchListing, G4uError> {
         self.session(id)?.git.branches()
+    }
+
+    pub fn refresh(&self, id: &str) -> Result<RepoRefresh, G4uError> {
+        Ok(RepoRefresh {
+            status: self.status(id)?,
+            log: self.log(id, 500)?,
+            branches: self.branches(id)?,
+        })
     }
 
     pub fn diff(&self, id: &str, path: &str, staged: bool) -> Result<FileDiff, G4uError> {
@@ -2286,6 +2360,44 @@ mod tests {
             .push(&summary.id, Some("origin"), false, false)
             .is_err());
 
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn activity_log_records_user_operation_commands() {
+        let root = std::env::temp_dir().join(format!(
+            "g4u-ops-activity-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let repo_dir = root.join("repo");
+        let state_dir = root.join("state");
+        fs::create_dir_all(&repo_dir).unwrap();
+        git(&repo_dir, &["init", "-q"]);
+        git(&repo_dir, &["config", "user.email", "test@example.com"]);
+        git(&repo_dir, &["config", "user.name", "Test"]);
+        fs::write(repo_dir.join("a.txt"), "one\n").unwrap();
+
+        let service = RepoService::new(state_dir);
+        let summary = service.open(repo_dir.to_str().unwrap()).unwrap();
+
+        g4u_core::begin_command_capture();
+        service.stage(&summary.id, &[]).unwrap();
+        let commands = g4u_core::finish_command_capture();
+        assert!(!commands.is_empty());
+        service.record_activity("stage", Some(summary.id.clone()), 7, commands, true, None);
+
+        let entries = service.activity_log(10);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].feature, "stage");
+        assert_eq!(entries[0].repo_id.as_deref(), Some(summary.id.as_str()));
+        assert!(entries[0].repo_path.is_some());
+        assert!(!entries[0].commands.is_empty());
+        assert!(entries[0].commands.iter().all(|item| item.success));
+        assert!(entries[0].commands[0].command.starts_with("git -C"));
+
+        service.clear_activity();
+        assert!(service.activity_log(10).is_empty());
         fs::remove_dir_all(&root).ok();
     }
 }

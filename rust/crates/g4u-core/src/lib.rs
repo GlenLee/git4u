@@ -6,19 +6,100 @@
 //!
 //! shortcut: M0 只实现 CLI 引擎；读路径性能达标（gix）在 M0 性能门之后接入。
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use g4u_model::{
-    suggest, BackupRef, BranchInfo, BranchListing, ChangeKind, CommitDetail, CommitSummary,
-    DiffHunk, DiffLine, DiffLineKind, EolFile, EolReport, ErrorKind, FileDiff, FileStat, G4uError,
-    HeadKind, HeadState, IgnoreMatch, ObjectStats, Oid, PullStrategy, ReflogEntry, RemoteInfo,
-    RepoStats, RepoStatus, Risk, StatusEntry, TagInfo, UpstreamInfo,
+    suggest, BackupRef, BranchInfo, BranchListing, ChangeKind, CommandTrace, CommitDetail,
+    CommitSummary, DiffHunk, DiffLine, DiffLineKind, EolFile, EolReport, ErrorKind, FileDiff,
+    FileStat, G4uError, HeadKind, HeadState, IgnoreMatch, ObjectStats, Oid, PullStrategy,
+    ReflogEntry, RemoteInfo, RepoStats, RepoStatus, Risk, StatusEntry, TagInfo, UpstreamInfo,
 };
+
+thread_local! {
+    /// 只有用户操作包装层开启时才收集命令；后台轮询、自动 Fetch 不进来。
+    static COMMAND_CAPTURE: RefCell<Option<Vec<CommandTrace>>> = const { RefCell::new(None) };
+}
+
+/// 开始收集当前线程执行的 git 命令。由 IPC 的“用户操作”包装层调用。
+pub fn begin_command_capture() {
+    COMMAND_CAPTURE.with(|capture| *capture.borrow_mut() = Some(Vec::new()));
+}
+
+/// 结束收集并返回本次操作执行过的命令。
+pub fn finish_command_capture() -> Vec<CommandTrace> {
+    COMMAND_CAPTURE
+        .with(|capture| capture.borrow_mut().take())
+        .unwrap_or_default()
+}
+
+fn record_command(
+    workdir: Option<&Path>,
+    args: &[&str],
+    started: Instant,
+    out: &Output,
+    with_config: bool,
+) {
+    COMMAND_CAPTURE.with(|capture| {
+        if let Some(commands) = capture.borrow_mut().as_mut() {
+            commands.push(CommandTrace {
+                command: command_line(workdir, args, with_config),
+                success: out.status.success(),
+                exit_code: out.status.code(),
+                duration_ms: started.elapsed().as_millis() as u64,
+            });
+        }
+    });
+}
+
+fn command_line(workdir: Option<&Path>, args: &[&str], with_config: bool) -> String {
+    let mut parts = vec!["git".to_string()];
+    if let Some(dir) = workdir {
+        parts.push("-C".into());
+        parts.push(quote_arg(&dir.to_string_lossy()));
+    }
+    if with_config {
+        parts.push("-c".into());
+        parts.push("core.quotepath=false".into());
+    }
+    for arg in args {
+        parts.push(quote_arg(&redact_url(arg)));
+    }
+    parts.join(" ")
+}
+
+/// 地址里可能带 token；日志只保留 scheme 与主机部分。
+fn redact_url(value: &str) -> String {
+    let Some(scheme_end) = value.find("://") else {
+        return value.to_string();
+    };
+    let authority_start = scheme_end + 3;
+    let rest = &value[authority_start..];
+    let Some(at) = rest.find('@') else {
+        return value.to_string();
+    };
+    let path_start = rest.find('/').unwrap_or(rest.len());
+    if at >= path_start {
+        return value.to_string();
+    }
+    format!("{}***@{}", &value[..authority_start], &rest[at + 1..])
+}
+
+fn quote_arg(value: &str) -> String {
+    let safe = !value.is_empty()
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "-_./:=@+".contains(ch));
+    if safe {
+        return value.to_string();
+    }
+    format!("\"{}\"", value.replace('"', "\\\""))
+}
 
 // ---------------------------------------------------------------------------
 // Trait 边界（03-9）
@@ -115,6 +196,7 @@ pub fn clone_repo(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    let started = Instant::now();
     let out = cmd
         .spawn()
         .map_err(|err| {
@@ -126,6 +208,14 @@ pub fn clone_repo(
         })?
         .wait_with_output()
         .map_err(|err| G4uError::internal(format!("等待 git 结束失败: {err}")))?;
+    let dest_text = dest.display().to_string();
+    record_command(
+        None,
+        &["-c", "core.quotepath=false", "clone", "--", url, &dest_text],
+        started,
+        &out,
+        false,
+    );
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(classify_failure(&stderr).with_cli(format!(
@@ -153,14 +243,17 @@ impl SystemGit {
         }
 
         let probe = |args: &[&str]| -> Option<String> {
-            Command::new("git")
+            let started = Instant::now();
+            let out = Command::new("git")
                 .arg("-C")
                 .arg(path)
                 .args(args)
                 .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .ok()?;
+            record_command(Some(path), args, started, &out, false);
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
         };
 
         if probe(&["--version"]).is_none() {
@@ -286,9 +379,12 @@ impl SystemGit {
                     .map_err(|e| G4uError::internal(format!("写入 git 标准输入失败: {e}")))?;
             }
         }
-        child
+        let started = Instant::now();
+        let out = child
             .wait_with_output()
-            .map_err(|e| G4uError::internal(format!("等待 git 结束失败: {e}")))
+            .map_err(|e| G4uError::internal(format!("等待 git 结束失败: {e}")))?;
+        record_command(Some(&self.workdir), args, started, &out, true);
+        Ok(out)
     }
 
     fn run(&self, args: &[&str]) -> Result<String, G4uError> {
@@ -1318,7 +1414,7 @@ impl GitRead for SystemGit {
 
         let tag_raw = self.run_bytes(&[
             "for-each-ref",
-            "--format=%(refname:short)%00%(objectname)%00%(subject)%1e",
+            "--format=%(refname:short)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(taggername)%00%(taggeremail:trim)%00%(taggerdate:unix)%00%(subject)%00%(body)%1e",
             "refs/tags",
         ])?;
         let mut tags = Vec::new();
@@ -1337,10 +1433,25 @@ impl GitRead for SystemGit {
             if name.is_empty() {
                 continue;
             }
+            let oid = get(1);
+            let is_annotated = get(2) == "tag";
+            let peeled = get(3);
+            let tagger_name = get(4);
+            let tagger_email = get(5);
             tags.push(TagInfo {
                 name,
-                oid: get(1),
-                subject: get(2),
+                target_oid: if peeled.is_empty() {
+                    oid.clone()
+                } else {
+                    peeled
+                },
+                oid,
+                is_annotated,
+                tagger_name: (!tagger_name.is_empty()).then_some(tagger_name),
+                tagger_email: (!tagger_email.is_empty()).then_some(tagger_email),
+                tagger_at: get(6).parse().unwrap_or(0),
+                subject: get(7),
+                tag_body: get(8),
             });
         }
 
@@ -1836,6 +1947,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn command_log_redacts_credentials_and_quotes_arguments() {
+        assert_eq!(
+            redact_url("https://user:token@example.com/team/repo.git"),
+            "https://***@example.com/team/repo.git"
+        );
+        assert_eq!(
+            redact_url("https://example.com/team/repo.git"),
+            "https://example.com/team/repo.git"
+        );
+        assert_eq!(quote_arg("src/a.txt"), "src/a.txt");
+        assert_eq!(quote_arg("a b"), "\"a b\"");
+        assert_eq!(quote_arg(r"D:\repo"), "\"D:\\repo\"");
+    }
+
+    #[test]
     fn parses_backup_timestamp_from_ref_name() {
         let ts = parse_backup_timestamp("refs/git4u/backup/20261108-153012-rebase-7f3a").unwrap();
         assert!(ts > 1_700_000_000);
@@ -2033,6 +2159,23 @@ mod tests {
         let detail = repo.commit_detail(&oid).unwrap();
         assert_eq!(detail.files.len(), 1);
         assert_eq!(detail.files[0].path, "hello.txt");
+
+        git(&["tag", "light"]);
+        git(&["tag", "-a", "v1", "-m", "release v1"]);
+        let listing = repo.branches().unwrap();
+        let light = listing.tags.iter().find(|tag| tag.name == "light").unwrap();
+        assert!(!light.is_annotated);
+        assert_eq!(light.oid, oid);
+        assert_eq!(light.target_oid, oid);
+        assert!(light.tagger_name.is_none());
+        let annotated = listing.tags.iter().find(|tag| tag.name == "v1").unwrap();
+        assert!(annotated.is_annotated);
+        assert_ne!(annotated.oid, oid);
+        assert_eq!(annotated.target_oid, oid);
+        assert_eq!(annotated.tagger_name.as_deref(), Some("Test"));
+        assert_eq!(annotated.tagger_email.as_deref(), Some("test@example.com"));
+        assert!(annotated.tagger_at > 0);
+        assert_eq!(annotated.subject, "release v1");
 
         // 首段没有空行时 %s 会把换行并成空格，详情页曾因此丢失换行。
         fs::write(dir.join("hello.txt"), "one\ntwo\nthree\nfour\n").unwrap();

@@ -4,6 +4,7 @@ import WorkspaceView from "@/views/WorkspaceView.vue";
 import ToolsView from "@/views/ToolsView.vue";
 import HistoryView from "@/views/HistoryView.vue";
 import BranchesView from "@/views/BranchesView.vue";
+import LogsView from "@/views/LogsView.vue";
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -14,6 +15,7 @@ const router = createRouter({
     { path: "/tools", name: "tools", component: ToolsView },
     { path: "/history", name: "history", component: HistoryView },
     { path: "/branches", name: "branches", component: BranchesView },
+    { path: "/logs", name: "logs", component: LogsView },
     { path: "/settings", name: "settings", component: () => import("@/views/SettingsView.vue") },
     {
       path: "/settings-window",

@@ -287,7 +287,7 @@ export async function generateCommitMessage(
   if (!config) throw new Error(t("workspace.aiNotConfigured"));
 
   const diffs = await mapChunks(entries, DIFF_CONCURRENCY, (entry) =>
-    api.diff(repoId, entry.path, true),
+    api.diff(repoId, entry.path, true, true),
   );
   const files = entries.map((entry) => entry.path).join("\n");
   const diffText = buildDiffPayload(diffs);

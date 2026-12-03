@@ -567,7 +567,14 @@ pub struct BranchInfo {
 pub struct TagInfo {
     pub name: String,
     pub oid: Oid,
+    /// 标签最终指向的提交；轻量标签等于 oid，附注标签是 peel 后的提交。
+    pub target_oid: Oid,
+    pub is_annotated: bool,
+    pub tagger_name: Option<String>,
+    pub tagger_email: Option<String>,
+    pub tagger_at: i64,
     pub subject: String,
+    pub tag_body: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -631,4 +638,40 @@ impl FileDiff {
             hunks: Vec::new(),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 操作日志
+// ---------------------------------------------------------------------------
+
+/// 用户操作期间实际执行的一条 git 命令。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandTrace {
+    pub command: String,
+    pub success: bool,
+    pub exit_code: Option<i32>,
+    pub duration_ms: u64,
+}
+
+/// 一次用户操作；`feature` 是稳定的功能 code，前端负责翻译。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityEntry {
+    pub at: u64,
+    pub feature: String,
+    pub repo_id: Option<RepoId>,
+    pub repo_path: Option<String>,
+    pub success: bool,
+    pub duration_ms: u64,
+    pub commands: Vec<CommandTrace>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoRefresh {
+    pub status: RepoStatus,
+    pub log: Vec<CommitSummary>,
+    pub branches: BranchListing,
 }

@@ -1,5 +1,6 @@
 // 浏览器设计预览用的内存后端。Tauri 运行时永远不会加载这份数据。
 import type {
+  ActivityEntry,
   AppInfo,
   BackupRef,
   BranchInfo,
@@ -24,6 +25,7 @@ import type {
   PushAuditReport,
   ReflogEntry,
   RemoteInfo,
+  RepoRefresh,
   RepoSettings,
   RepoStatus,
   RepoSummary,
@@ -184,8 +186,28 @@ function branch(
 }
 
 const tags: TagInfo[] = [
-  { name: "v2.3.0", oid: c("77aa8890"), subject: "release: 2.3.0" },
-  { name: "v2.2.1", oid: c("b7c8d930"), subject: "fix: 导出大文件内存占用" },
+  {
+    name: "v2.3.0",
+    oid: c("f00dbabe"),
+    targetOid: c("77aa8890"),
+    isAnnotated: true,
+    taggerName: "王五",
+    taggerEmail: "wangwu@example.com",
+    taggerAt: now - 26 * 3600,
+    subject: "release: 2.3.0",
+    tagBody: "2.3.0 正式发布。\n\n- SSO 登录\n- 大文件导出优化",
+  },
+  {
+    name: "v2.2.1",
+    oid: c("b7c8d930"),
+    targetOid: c("b7c8d930"),
+    isAnnotated: false,
+    taggerName: null,
+    taggerEmail: null,
+    taggerAt: 0,
+    subject: "fix: 导出大文件内存占用",
+    tagBody: "",
+  },
 ];
 
 function currentStatus(): RepoStatus {
@@ -375,6 +397,13 @@ export const mockBackend = {
   async branches(repoId: string): Promise<BranchListing> {
     void repoId;
     return { branches: branches.map((b) => ({ ...b })), tags: tags.map((t) => ({ ...t })) };
+  },
+  async refresh(repoId: string): Promise<RepoRefresh> {
+    return {
+      status: await this.status(repoId),
+      log: await this.log(repoId, 500),
+      branches: await this.branches(repoId),
+    };
   },
   async diff(repoId: string, path: string, staged: boolean): Promise<FileDiff> {
     void repoId;
@@ -760,4 +789,9 @@ export const mockBackend = {
     void repoId;
     return 0;
   },
+  async activity(limit?: number): Promise<ActivityEntry[]> {
+    void limit;
+    return [];
+  },
+  async clearActivity(): Promise<void> {},
 };

@@ -46,7 +46,7 @@ async function run(problemId: number, action: ProblemAction): Promise<void> {
 
 async function refresh(): Promise<void> {
   try {
-    await repo.refreshAll(true);
+    await repo.refreshAll(true, true);
   } catch (error) {
     report(error);
   }

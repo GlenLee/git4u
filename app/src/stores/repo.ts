@@ -274,11 +274,11 @@ export const useRepoStore = defineStore("repo", () => {
     await loadSettings();
   }
 
-  async function activate(id: string): Promise<void> {
+  async function activate(id: string, record = true): Promise<void> {
     if (activeId.value === id && status.value) return;
     commitOpen.value = false;
     activeId.value = id;
-    await refreshAll(true);
+    await refreshAll(true, record);
     await loadSettings();
   }
 
@@ -298,27 +298,23 @@ export const useRepoStore = defineStore("repo", () => {
     if (activeId.value === id) {
       showDashboard();
       const next = repos.value.find((r) => r.valid);
-      if (next) await activate(next.id);
+      if (next) await activate(next.id, false);
     }
   }
 
-  async function refreshAll(showSpinner = false): Promise<void> {
+  async function refreshAll(showSpinner = false, record = false): Promise<void> {
     const id = activeId.value;
     if (!id) return;
     await runTask(id, t("app.tasks.refresh"), async () => {
       if (showSpinner) loading.value = true;
       try {
-        const [nextStatus, nextLog, listing] = await Promise.all([
-          api.status(id),
-          api.log(id, 500),
-          api.branches(id),
-        ]);
+        const next = await api.refresh(id, !record);
         if (activeId.value !== id) return;
-        status.value = nextStatus;
-        log.value = nextLog;
-        branches.value = listing.branches;
-        tags.value = listing.tags;
-        syncSummary(nextStatus);
+        status.value = next.status;
+        log.value = next.log;
+        branches.value = next.branches.branches;
+        tags.value = next.branches.tags;
+        syncSummary(next.status);
         lastError.value = null;
         lastErrorSource.value = null;
       } catch (error) {
@@ -330,12 +326,12 @@ export const useRepoStore = defineStore("repo", () => {
     });
   }
 
-  /** watcher/polling 用的轻量刷新：只拉状态，不阻塞界面。 */
+  /** watcher/polling 用的轻量刷新：只拉状态，不阻塞界面，也不写操作日志。 */
   async function refreshStatus(): Promise<void> {
     const id = activeId.value;
     if (!id) return;
     try {
-      const nextStatus = await api.status(id);
+      const nextStatus = await api.status(id, true);
       if (activeId.value !== id) return;
       status.value = nextStatus;
       syncSummary(nextStatus);
@@ -409,9 +405,9 @@ export const useRepoStore = defineStore("repo", () => {
     await refreshAll(true);
   }
 
-  async function fetch(remote?: string | null): Promise<void> {
+  async function fetch(remote?: string | null, quiet = false): Promise<void> {
     const id = requireActive();
-    await runTask(id, t("app.tasks.fetch"), () => api.fetch(id, remote));
+    await runTask(id, t("app.tasks.fetch"), () => api.fetch(id, remote, quiet));
     await refreshAll(true);
   }
 

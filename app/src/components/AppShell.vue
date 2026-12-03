@@ -20,7 +20,9 @@ const report = useProblemReporter();
 
 const isSettings = computed(() => route.path === "/settings");
 const showDashboard = computed(
-  () => !isSettings.value && (!repo.activeId || route.path === "/dashboard"),
+  () =>
+    !isSettings.value &&
+    (route.path === "/dashboard" || (!repo.activeId && route.path !== "/logs")),
 );
 const workspaceCount = computed(() => repo.stagedCount + repo.unstagedCount);
 const branchCount = computed(() => repo.localBranches.length);
@@ -137,7 +139,7 @@ function startAutoFetch(): void {
   const interval = Math.max(1, current.autoFetchMinutes) * 60_000;
   autoFetchTimer = setInterval(() => {
     if (document.visibilityState !== "visible" || !repo.activeId || syncBusy.value) return;
-    void repo.fetch().catch(() => {
+    void repo.fetch(undefined, true).catch(() => {
       // 后台 Fetch 失败保持静默；下次手动操作会展示错误。
     });
   }, interval);
@@ -163,7 +165,7 @@ watch(
 );
 
 async function refresh(): Promise<void> {
-  await repo.refreshAll(true);
+  await repo.refreshAll(true, true);
 }
 
 onMounted(async () => {
@@ -320,6 +322,14 @@ async function removeRepo(id: string): Promise<void> {
         >
           {{ t("nav.tools") }}
         </router-link>
+        <router-link
+          class="navitem"
+          :class="{ active: !showDashboard && route.path === '/logs' }"
+          to="/logs"
+          :title="t('nav.logsTitle')"
+        >
+          {{ t("nav.logs") }}
+        </router-link>
         <button
           type="button"
           class="navitem"
@@ -427,7 +437,7 @@ async function removeRepo(id: string): Promise<void> {
           </div>
 
           <div class="content">
-            <router-view v-if="isSettings || repo.status" />
+            <router-view v-if="isSettings || route.path === '/logs' || repo.status" />
             <div v-else class="empty">
               <div class="big">◌</div>
               <p>{{ repo.lastError || t("app.loadingStatus") }}</p>
