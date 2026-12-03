@@ -489,6 +489,9 @@ kbd,
   flex-direction: column;
   min-height: 0;
 }
+.commitpane-slide {
+  width: 440px;
+}
 .commit-slide-enter-active,
 .commit-slide-leave-active {
   transition: transform 0.18s ease, opacity 0.18s ease;
@@ -864,6 +867,29 @@ kbd,
   max-width: 100%;
   height: auto;
   margin: 0 auto;
+}
+.svg-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+.svg-compare figure {
+  margin: 0;
+  min-width: 0;
+}
+.svg-compare figcaption {
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.svg-compare img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0 auto;
+  padding: 8px;
+  background: var(--bg-sunken);
 }
 
 /* ---------- 提交面板 ---------- */
@@ -1390,6 +1416,9 @@ kbd,
   }
   .commitpane {
     width: 288px;
+  }
+  .commitpane-slide {
+    width: 360px;
   }
   .detail {
     width: 300px;

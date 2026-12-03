@@ -17,10 +17,10 @@ use g4u_cred::CredentialStore;
 use g4u_model::{
     suggest, suggest_target, AppInfo, AuditFinding, BackupRef, BranchListing, CommitDetail,
     CommitSummary, CredentialEntry, CredentialInput, CredentialValidation, EnvReport, EolReport,
-    ErrorKind, FileDiff, FilePreview, G4uError, GitignoreFile, IgnoreMatch, LargeFile, LockInfo,
-    LockReport, ObjectStats, Oid, ProxyEntry, ProxyInput, PushAuditReport, ReflogEntry, RemoteInfo,
-    RepoId, RepoSettings, RepoStatus, RepoSummary, Risk, SecretFinding, SettingsScope,
-    SettingsView,
+    ErrorKind, FileDiff, FileImageDiff, FilePreview, G4uError, GitignoreFile, IgnoreMatch,
+    LargeFile, LockInfo, LockReport, ObjectStats, Oid, ProxyEntry, ProxyInput, PushAuditReport,
+    ReflogEntry, RemoteInfo, RepoId, RepoSettings, RepoStatus, RepoSummary, Risk, SecretFinding,
+    SettingsScope, SettingsView,
 };
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -996,6 +996,42 @@ impl RepoService {
         Ok(Some(format!("data:{mime};base64,{}", base64(&bytes))))
     }
 
+    /// SVG 前后两个版本的渲染图；其它图片格式没有可比的文本版本，返回空。
+    pub fn file_image_diff(
+        &self,
+        id: &str,
+        path: &str,
+        staged: bool,
+    ) -> Result<FileImageDiff, G4uError> {
+        let Some(mime) = svg_mime(path) else {
+            return Ok(FileImageDiff {
+                before: None,
+                after: None,
+            });
+        };
+        let session = self.session(id)?;
+        const LIMIT: usize = 10 * 1024 * 1024;
+        let encode = |bytes: Option<Vec<u8>>| {
+            bytes
+                .filter(|bytes| bytes.len() <= LIMIT)
+                .map(|bytes| format!("data:{mime};base64,{}", base64(&bytes)))
+        };
+        // 暂存区 diff 是 HEAD→index，工作区 diff 是 index→工作区。
+        // shortcut: 重命名的暂存 SVG 仍按新路径查 HEAD，before 可能为空；需要时再传 oldPath。
+        let before = encode(
+            session
+                .git
+                .file_at(if staged { "HEAD" } else { "" }, path)?,
+        );
+        let after = if staged {
+            encode(session.git.file_at("", path)?)
+        } else {
+            let resolved = resolve_worktree_file(&session.git.workdir, path)?;
+            encode(fs::read(resolved).ok())
+        };
+        Ok(FileImageDiff { before, after })
+    }
+
     /// 工具页：按大小降序返回工作区文件，最多 `limit` 条。
     pub fn large_files(&self, id: &str, limit: usize) -> Result<Vec<LargeFile>, G4uError> {
         let session = self.session(id)?;
@@ -1426,6 +1462,11 @@ fn safe_relative_path(relative: &str) -> Result<&str, G4uError> {
     Ok(relative)
 }
 
+fn svg_mime(path: &str) -> Option<&'static str> {
+    let ext = Path::new(path).extension()?.to_str()?;
+    ext.eq_ignore_ascii_case("svg").then_some("image/svg+xml")
+}
+
 fn image_mime(path: &str) -> Option<&'static str> {
     let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
@@ -1674,8 +1715,18 @@ mod tests {
         fs::write(repo_dir.join("big.bin"), vec![b'x'; 4096]).unwrap();
         fs::write(repo_dir.join("binary.bin"), [0u8, 1, 2, 3]).unwrap();
         fs::write(repo_dir.join("pic.png"), [0x89, b'P', b'N', b'G']).unwrap();
+        fs::write(
+            repo_dir.join("logo.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\">one</svg>",
+        )
+        .unwrap();
         git(&repo_dir, &["add", "."]);
         git(&repo_dir, &["commit", "-q", "-m", "init"]);
+        fs::write(
+            repo_dir.join("logo.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\">two</svg>",
+        )
+        .unwrap();
 
         let service = RepoService::new(state_dir);
         let summary = service.open(repo_dir.to_str().unwrap()).unwrap();
@@ -1698,6 +1749,17 @@ mod tests {
             Some("data:image/png;base64,iVBORw==")
         );
         assert_eq!(service.file_image(&id, "binary.bin").unwrap(), None);
+
+        let svg = service.file_image_diff(&id, "logo.svg", false).unwrap();
+        assert_ne!(svg.before, svg.after);
+        assert!(svg
+            .before
+            .unwrap()
+            .starts_with("data:image/svg+xml;base64,"));
+        assert!(svg.after.unwrap().starts_with("data:image/svg+xml;base64,"));
+        // 非 SVG 图片没有可比的文本版本。
+        let png = service.file_image_diff(&id, "pic.png", false).unwrap();
+        assert!(png.before.is_none() && png.after.is_none());
 
         assert!(service.file_preview(&id, "../outside.txt").is_err());
         assert!(service.file_preview(&id, "/etc/passwd").is_err());

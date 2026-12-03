@@ -196,6 +196,14 @@ pub struct FilePreview {
     pub content: String,
 }
 
+/// SVG 修改前后的渲染图（data URL）；只有 SVG 能在文本层面比较两个版本。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileImageDiff {
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
 /// `refs/git4u/backup/*` 中的一条恢复点。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

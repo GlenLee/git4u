@@ -28,6 +28,8 @@ pub trait GitRead: Send + Sync {
     fn log(&self, limit: usize) -> Result<Vec<CommitSummary>, G4uError>;
     fn branches(&self) -> Result<BranchListing, G4uError>;
     fn diff(&self, path: &str, staged: bool) -> Result<FileDiff, G4uError>;
+    /// 读取某个版本的文件内容；`revision` 为空表示暂存区，不存在返回 None。
+    fn file_at(&self, revision: &str, path: &str) -> Result<Option<Vec<u8>>, G4uError>;
     fn commit_detail(&self, oid: &str) -> Result<CommitDetail, G4uError>;
 }
 
@@ -1319,6 +1321,16 @@ impl GitRead for SystemGit {
         args.push(path);
         let text = self.run(&args)?;
         Ok(parse_unified_diff(path, &text))
+    }
+
+    fn file_at(&self, revision: &str, path: &str) -> Result<Option<Vec<u8>>, G4uError> {
+        let spec = if revision.is_empty() {
+            format!(":{path}")
+        } else {
+            format!("{revision}:{path}")
+        };
+        let output = self.execute(&["show", &spec], None)?;
+        Ok(output.status.success().then_some(output.stdout))
     }
 
     fn commit_detail(&self, oid: &str) -> Result<CommitDetail, G4uError> {

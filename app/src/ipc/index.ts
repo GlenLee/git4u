@@ -15,6 +15,7 @@ import type {
   EnvReport,
   EolReport,
   FileDiff,
+  FileImageDiff,
   FilePreview,
   G4uError,
   GitignoreFile,
@@ -52,6 +53,7 @@ interface Backend {
   files(repoId: string): Promise<string[]>;
   filePreview(repoId: string, path: string): Promise<FilePreview>;
   fileImage(repoId: string, path: string): Promise<string | null>;
+  fileImageDiff(repoId: string, path: string, staged: boolean): Promise<FileImageDiff>;
   largeFiles(repoId: string, limit: number): Promise<LargeFile[]>;
   backupRefs(repoId: string): Promise<BackupRef[]>;
   checkIgnore(repoId: string, path: string): Promise<IgnoreMatch | null>;
@@ -116,6 +118,8 @@ const tauriBackend: Backend = {
   files: (repoId) => invoke<string[]>("repo_files", { repoId }),
   filePreview: (repoId, path) => invoke<FilePreview>("repo_file_preview", { repoId, path }),
   fileImage: (repoId, path) => invoke<string | null>("repo_file_image", { repoId, path }),
+  fileImageDiff: (repoId, path, staged) =>
+    invoke<FileImageDiff>("repo_file_image_diff", { repoId, path, staged }),
   largeFiles: (repoId, limit) => invoke<LargeFile[]>("repo_large_files", { repoId, limit }),
   backupRefs: (repoId) => invoke<BackupRef[]>("repo_backup_refs", { repoId }),
   checkIgnore: (repoId, path) =>

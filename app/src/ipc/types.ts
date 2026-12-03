@@ -122,6 +122,11 @@ export interface FilePreview {
   content: string;
 }
 
+export interface FileImageDiff {
+  before: string | null;
+  after: string | null;
+}
+
 export interface BackupRef {
   name: string;
   oid: string;

@@ -571,7 +571,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
           <div v-if="!store.status?.entries.length" class="diff-empty">
             {{ t("workspace.clean") }}
           </div>
-          <DiffViewer v-else :repo-id="store.activeId" :diff="diff" :loading="diffLoading" :mode="mode" />
+          <DiffViewer
+            v-else
+            :repo-id="store.activeId"
+            :diff="diff"
+            :loading="diffLoading"
+            :mode="mode"
+            :staged="selection?.staged ?? false"
+          />
           <div v-if="selection" class="note mt12">
             {{ t("workspace.uncertain") }}
           </div>
@@ -579,7 +586,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
       </section>
 
       <transition name="commit-slide">
-        <aside v-if="store.commitOpen" class="commitpane">
+        <aside v-if="store.commitOpen" class="commitpane commitpane-slide">
         <div class="panehead">
           <b>Commit</b>
           <span class="badge" :class="store.stagedCount ? 'b-green' : 'plain'">

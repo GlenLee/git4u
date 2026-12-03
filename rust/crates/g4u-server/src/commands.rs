@@ -2,10 +2,10 @@
 
 use g4u_model::{
     AppInfo, BackupRef, BranchListing, CommitDetail, CommitSummary, CredentialEntry,
-    CredentialInput, CredentialValidation, EnvReport, EolReport, FileDiff, FilePreview, G4uError,
-    GitignoreFile, IgnoreMatch, LargeFile, LockReport, ObjectStats, Oid, ProxyEntry, ProxyInput,
-    PushAuditReport, ReflogEntry, RemoteInfo, RepoSettings, RepoStatus, RepoSummary, SecretFinding,
-    SettingsScope, SettingsView,
+    CredentialInput, CredentialValidation, EnvReport, EolReport, FileDiff, FileImageDiff,
+    FilePreview, G4uError, GitignoreFile, IgnoreMatch, LargeFile, LockReport, ObjectStats, Oid,
+    ProxyEntry, ProxyInput, PushAuditReport, ReflogEntry, RemoteInfo, RepoSettings, RepoStatus,
+    RepoSummary, SecretFinding, SettingsScope, SettingsView,
 };
 use tauri::{Manager, State};
 
@@ -139,6 +139,17 @@ pub async fn repo_file_image(
 ) -> Result<Option<String>, G4uError> {
     let service = state.service.clone();
     blocking(move || service.file_image(&repo_id, &path)).await
+}
+
+#[tauri::command]
+pub async fn repo_file_image_diff(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    path: String,
+    staged: bool,
+) -> Result<FileImageDiff, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.file_image_diff(&repo_id, &path, staged)).await
 }
 
 #[tauri::command]

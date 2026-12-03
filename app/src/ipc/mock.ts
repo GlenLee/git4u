@@ -12,6 +12,7 @@ import type {
   EnvReport,
   EolReport,
   FileDiff,
+  FileImageDiff,
   FilePreview,
   GitignoreFile,
   IgnoreMatch,
@@ -418,6 +419,16 @@ export const mockBackend = {
     void repoId;
     void path;
     return null;
+  },
+  async fileImageDiff(repoId: string, path: string, staged: boolean): Promise<FileImageDiff> {
+    void repoId;
+    void staged;
+    if (!path.toLowerCase().endsWith(".svg")) return { before: null, after: null };
+    const svg = (fill: string) =>
+      `data:image/svg+xml,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" rx="12" fill="${fill}"/><text x="80" y="53" font-family="sans-serif" font-size="20" fill="#fff" text-anchor="middle">git4u</text></svg>`,
+      )}`;
+    return { before: svg("#5b6472"), after: svg("#7c5cd6") };
   },
   async largeFiles(repoId: string, limit: number): Promise<LargeFile[]> {
     void repoId;

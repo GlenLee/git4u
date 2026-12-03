@@ -31,6 +31,7 @@ pub fn run() {
             g4u_server::commands::repo_files,
             g4u_server::commands::repo_file_preview,
             g4u_server::commands::repo_file_image,
+            g4u_server::commands::repo_file_image_diff,
             g4u_server::commands::repo_large_files,
             g4u_server::commands::repo_backup_refs,
             g4u_server::commands::repo_check_ignore,

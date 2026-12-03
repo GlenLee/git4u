@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { api } from "@/ipc";
-import type { DiffLine, FileDiff } from "@/ipc/types";
+import type { DiffLine, FileDiff, FileImageDiff } from "@/ipc/types";
 import { t } from "@/lib/i18n";
 
 const props = defineProps<{
@@ -9,21 +9,36 @@ const props = defineProps<{
   diff: FileDiff | null;
   loading: boolean;
   mode: "side" | "unified";
+  staged: boolean;
 }>();
 
 const image = ref<string | null>(null);
+const svg = ref<FileImageDiff | null>(null);
+
+function isSvgPath(path: string): boolean {
+  return path.toLowerCase().endsWith(".svg");
+}
+
+const isSvg = computed(() => !!props.diff && isSvgPath(props.diff.path));
 
 watch(
-  () => props.diff,
-  async (diff) => {
+  () => [props.diff, props.staged] as const,
+  async ([diff, staged]) => {
     image.value = null;
-    if (!diff?.binary || !props.repoId) return;
+    svg.value = null;
+    if (!diff || !props.repoId) return;
     const path = diff.path;
+    const current = () => props.diff?.path === path && props.staged === staged;
     try {
-      const data = await api.fileImage(props.repoId, path);
-      if (props.diff?.path === path) image.value = data;
+      if (isSvgPath(path)) {
+        const data = await api.fileImageDiff(props.repoId, path, staged);
+        if (current()) svg.value = data;
+      } else if (diff.binary) {
+        const data = await api.fileImage(props.repoId, path);
+        if (current()) image.value = data;
+      }
     } catch {
-      // 文件已删除或不可读时保留二进制提示即可。
+      // 文件已删除或不可读时保留提示即可。
     }
   },
   { immediate: true },
@@ -86,6 +101,20 @@ function prefix(kind: DiffLine["kind"]): string {
 <template>
   <div v-if="loading" class="diff-empty">{{ t("diff.loading") }}</div>
   <div v-else-if="!diff" class="diff-empty">{{ t("diff.pick") }}</div>
+  <div v-else-if="isSvg" class="diff">
+    <div class="dhead"><span class="mono">{{ diff.path }}</span><span class="faint small">SVG</span></div>
+    <div v-if="svg?.before || svg?.after" class="svg-compare">
+      <figure v-if="svg.before">
+        <figcaption>{{ t("diff.before") }}</figcaption>
+        <img :src="svg.before" :alt="`${diff.path} ${t('diff.before')}`" />
+      </figure>
+      <figure v-if="svg.after">
+        <figcaption>{{ t("diff.after") }}</figcaption>
+        <img :src="svg.after" :alt="`${diff.path} ${t('diff.after')}`" />
+      </figure>
+    </div>
+    <div v-else class="binary-tip">{{ t("diff.svgUnavailable") }}</div>
+  </div>
   <div v-else-if="diff.binary" class="diff">
     <div class="dhead"><span class="mono">{{ diff.path }}</span><span class="faint small">{{ t("diff.binary") }}</span></div>
     <div class="binary-tip">{{ t("diff.binaryTip") }}</div>
