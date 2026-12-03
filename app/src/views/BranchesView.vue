@@ -4,6 +4,7 @@ import { NButton, NCheckbox, NInput, NModal, useMessage } from "naive-ui";
 import { api } from "@/ipc";
 import type { BranchInfo, FilePreview } from "@/ipc/types";
 import { buildPathTree, flattenPathTree } from "@/lib/fileTree";
+import { highlightCode } from "@/lib/highlight";
 import { localeTag, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { useRepoStore } from "@/stores/repo";
@@ -36,6 +37,7 @@ const treeLoading = ref(false);
 const collapsedRefDirs = ref<Set<string>>(new Set());
 const selectedPath = ref("");
 const preview = ref<FilePreview | null>(null);
+const highlighted = ref<string | null>(null);
 const previewLoading = ref(false);
 // shortcut: 一次性加载并渲染完整文件树；超大仓库再改成按目录懒加载。
 const treeRows = computed(() =>
@@ -84,6 +86,7 @@ async function loadRefTree(): Promise<void> {
   collapsedRefDirs.value = new Set();
   selectedPath.value = "";
   preview.value = null;
+  highlighted.value = null;
   previewLoading.value = false;
   try {
     const paths = await api.treeFiles(id, ref);
@@ -108,10 +111,15 @@ async function selectRefFile(path: string): Promise<void> {
   if (!id || !ref) return;
   const seq = ++previewSeq;
   selectedPath.value = path;
+  highlighted.value = null;
   previewLoading.value = true;
   try {
     const file = await api.refFilePreview(id, ref, path);
-    if (seq === previewSeq) preview.value = file;
+    if (seq !== previewSeq) return;
+    preview.value = file;
+    previewLoading.value = false;
+    const html = file.binary ? null : await highlightCode(path, file.content);
+    if (seq === previewSeq) highlighted.value = html;
   } catch (error) {
     if (seq === previewSeq) {
       preview.value = null;
@@ -373,7 +381,12 @@ function updateTime(ts: number): string {
                   <div v-if="preview.truncated" class="faint small mb8">
                     {{ t("branches.truncated") }}
                   </div>
-                  <pre class="refpre">{{ preview.content }}</pre>
+                  <pre
+                    v-if="highlighted"
+                    class="refpre"
+                    v-html="highlighted"
+                  ></pre>
+                  <pre v-else class="refpre">{{ preview.content }}</pre>
                 </template>
                 <div v-else class="faint small">{{ t("branches.pickFile") }}</div>
               </div>

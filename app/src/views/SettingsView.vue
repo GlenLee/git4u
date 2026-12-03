@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
+  NAutoComplete,
   NButton,
   NCheckbox,
   NInput,
@@ -129,6 +130,18 @@ const ai = ref<AiConfig>(
   loadAiConfig() ?? { endpoint: "", model: "", apiKey: "" },
 );
 
+/** 常见 OpenAI 兼容接口；选中即填入完整地址，也可以直接手输。 */
+const aiEndpointOptions = [
+  { label: "OpenAI", value: "https://api.openai.com/v1/chat/completions" },
+  { label: "DeepSeek", value: "https://api.deepseek.com/v1/chat/completions" },
+  { label: "Xiaomi MiMo", value: "https://api.xiaomimimo.com/v1/chat/completions" },
+  {
+    label: "通义千问 / Qwen",
+    value: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+  },
+  { label: "Ollama (localhost)", value: "http://localhost:11434/v1/chat/completions" },
+];
+
 function saveAi(): void {
   const config = {
     endpoint: ai.value.endpoint.trim(),
@@ -140,7 +153,7 @@ function saveAi(): void {
     return;
   }
   saveAiConfig(config);
-  ai.value = config;
+  ai.value = loadAiConfig() ?? config;
   message.success(t("settings.ai.saved"));
 }
 
@@ -1066,9 +1079,11 @@ async function resetSection(): Promise<void> {
         <template v-else-if="activeSection === 'ai'">
           <div class="settings-field">
             <label>{{ t("settings.ai.endpoint") }}</label>
-            <n-input
+            <n-auto-complete
               v-model:value="ai.endpoint"
-              placeholder="https://api.openai.com/v1/chat/completions"
+              :options="aiEndpointOptions"
+              :get-show="() => true"
+              placeholder="https://api.xiaomimimo.com/v1/chat/completions"
             />
             <div class="affect">{{ t("settings.ai.endpointHint") }}</div>
           </div>

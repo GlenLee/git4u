@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDiffPayload } from "./ai";
+import { buildDiffPayload, normalizeAiEndpoint } from "./ai";
 import type { FileDiff } from "@/ipc/types";
 
 function diff(path: string, options: { binary?: boolean; content?: string } = {}): FileDiff {
@@ -23,6 +23,24 @@ function diff(path: string, options: { binary?: boolean; content?: string } = {}
       : [],
   };
 }
+
+describe("normalizeAiEndpoint", () => {
+  it("只填到 /v1 时补全 chat/completions", () => {
+    expect(normalizeAiEndpoint("https://api.xiaomimimo.com/v1/")).toBe(
+      "https://api.xiaomimimo.com/v1/chat/completions",
+    );
+  });
+
+  it("已经是完整地址就保持不变", () => {
+    expect(normalizeAiEndpoint(" https://api.openai.com/v1/chat/completions ")).toBe(
+      "https://api.openai.com/v1/chat/completions",
+    );
+  });
+
+  it("空地址保持为空", () => {
+    expect(normalizeAiEndpoint("  ")).toBe("");
+  });
+});
 
 describe("buildDiffPayload", () => {
   it("二进制只留文件名，且不占文本文件的名额", () => {

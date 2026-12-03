@@ -3,13 +3,19 @@ import type { FileDiff, StatusEntry } from "@/ipc/types";
 import { language, t } from "@/lib/i18n";
 import { loadUiSettings } from "@/stores/repo";
 
+/** 三种主流接口协议；自定义表示地址原样使用（请求体按 OpenAI 格式）。 */
+export type AiApiStyle = "openai" | "anthropic" | "gemini" | "custom";
+
 export interface AiConfig {
-  /** OpenAI 兼容的完整接口地址，例如 https://api.openai.com/v1/chat/completions。 */
+  apiStyle: AiApiStyle;
+  /** 接口地址；按 apiStyle 自动补全成完整地址，自定义则原样使用。 */
   endpoint: string;
   model: string;
   /** 本地接口可以留空。 */
   apiKey: string;
 }
+
+const API_STYLES: AiApiStyle[] = ["openai", "anthropic", "gemini", "custom"];
 
 const STORAGE_KEY = "git4u.ai";
 /** 文本 diff 的文件数上限；二进制文件只发文件名，不占名额。 */
@@ -20,10 +26,36 @@ const MAX_DIFF_CHARS = 256_000;
 const MAX_FILE_DIFF_CHARS = 16_000;
 const DIFF_CONCURRENCY = 16;
 
+/** 按协议补全地址：OpenAI 补 /chat/completions，Anthropic 补 /messages，Gemini 补 models/{model}:generateContent。 */
+export function normalizeAiEndpoint(
+  endpoint: string,
+  apiStyle: AiApiStyle = "openai",
+  model = "",
+): string {
+  const url = endpoint.trim().replace(/\/+$/, "");
+  if (!url) return "";
+  switch (apiStyle) {
+    case "custom":
+      return url;
+    case "anthropic":
+      return /\/messages$/i.test(url) ? url : `${url}/messages`;
+    case "gemini":
+      if (/:generateContent$/i.test(url)) return url;
+      return model.trim() ? `${url}/models/${model.trim()}:generateContent` : url;
+    default:
+      return /\/chat\/completions$/i.test(url) ? url : `${url}/chat/completions`;
+  }
+}
+
 function normalizeAiConfig(value: Partial<AiConfig>): AiConfig {
+  const apiStyle = API_STYLES.includes(value.apiStyle as AiApiStyle)
+    ? (value.apiStyle as AiApiStyle)
+    : "openai";
+  const model = String(value.model ?? "").trim();
   return {
-    endpoint: String(value.endpoint ?? "").trim(),
-    model: String(value.model ?? "").trim(),
+    apiStyle,
+    endpoint: normalizeAiEndpoint(String(value.endpoint ?? ""), apiStyle, model),
+    model,
     apiKey: String(value.apiKey ?? "").trim(),
   };
 }
@@ -40,9 +72,10 @@ export function loadAiConfig(): AiConfig | null {
 }
 
 export function saveAiConfig(config: AiConfig): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  const normalized = normalizeAiConfig(config);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
   // 主窗口用它自己的 localStorage 读配置，跨窗口写入不一定立刻可见。
-  void notifyAiConfigChanged(config);
+  void notifyAiConfigChanged(normalized);
 }
 
 export function clearAiConfig(): void {
@@ -101,7 +134,7 @@ export function buildDiffPayload(diffs: FileDiff[]): string {
 async function requestCompletion(config: AiConfig, body: Record<string, unknown>): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(config.endpoint, {
+    response = await fetch(normalizeAiEndpoint(config.endpoint), {
       method: "POST",
       // 接口不响应时不要让按钮一直转圈；1MB 的输入比默认 60s 慢，放宽到 120s。
       signal: AbortSignal.timeout(120_000),

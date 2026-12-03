@@ -1397,7 +1397,7 @@ impl GitRead for SystemGit {
             "show",
             "-s",
             "--no-color",
-            "--format=%H%x00%P%x00%an%x00%ae%x00%ct%x00%s%x00%b",
+            "--format=%H%x00%P%x00%an%x00%ae%x00%ct%x00%B",
             oid,
         ])?;
         let fields: Vec<&str> = meta.split('\0').collect();
@@ -1409,12 +1409,18 @@ impl GitRead for SystemGit {
                 .trim()
                 .to_string()
         };
+        // %s 会把首段内的换行并成空格，只有 %B 能拿到原始换行；这里自己拆首行和正文。
+        let message = get(5);
+        let (summary, body) = match message.split_once('\n') {
+            Some((first, rest)) => (first.trim_end().to_string(), rest.trim_start().to_string()),
+            None => (message, String::new()),
+        };
         let full_oid = get(0);
         let commit = CommitSummary {
             short_oid: full_oid.chars().take(7).collect(),
             oid: full_oid.clone(),
             parents: get(1).split_whitespace().map(|s| s.to_string()).collect(),
-            summary: get(5),
+            summary,
             author_name: get(2),
             author_email: get(3),
             committed_at: get(4).parse().unwrap_or(0),
@@ -1466,7 +1472,7 @@ impl GitRead for SystemGit {
 
         Ok(CommitDetail {
             commit,
-            body: get(6),
+            body,
             files,
         })
     }
@@ -2027,6 +2033,16 @@ mod tests {
         let detail = repo.commit_detail(&oid).unwrap();
         assert_eq!(detail.files.len(), 1);
         assert_eq!(detail.files[0].path, "hello.txt");
+
+        // 首段没有空行时 %s 会把换行并成空格，详情页曾因此丢失换行。
+        fs::write(dir.join("hello.txt"), "one\ntwo\nthree\nfour\n").unwrap();
+        repo.stage(&[]).unwrap();
+        let multiline = repo
+            .commit("init: hello\nbody line\n", false, true)
+            .unwrap();
+        let multiline_detail = repo.commit_detail(&multiline).unwrap();
+        assert_eq!(multiline_detail.commit.summary, "init: hello");
+        assert_eq!(multiline_detail.body, "body line");
 
         fs::remove_dir_all(&dir).ok();
     }

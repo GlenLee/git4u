@@ -1556,6 +1556,62 @@ kbd,
 }
 
 /* ---------- 响应式 ---------- */
+/* ---------- 语法高亮（highlight.js 类名） ---------- */
+.hljs-comment,
+.hljs-quote {
+  color: var(--text-faint);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-section {
+  color: var(--purple);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-meta .hljs-string {
+  color: var(--success);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-attr,
+.hljs-selector-class,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: var(--orange);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-title.class_,
+.hljs-built_in,
+.hljs-name,
+.hljs-type {
+  color: var(--info);
+}
+.hljs-meta,
+.hljs-meta .hljs-keyword {
+  color: var(--warning);
+}
+.hljs-deletion {
+  color: var(--error);
+}
+.hljs-subst {
+  color: var(--text);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 600;
+}
+
 @media (max-width: 1180px) {
   .filepane {
     width: 260px;

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { api } from "@/ipc";
 import type { FilePreview } from "@/ipc/types";
+import { highlightCode } from "@/lib/highlight";
 import { t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { sizeText } from "@/lib/tools";
@@ -12,8 +13,10 @@ const props = defineProps<{ path: string; line: number | null }>();
 const store = useRepoStore();
 const report = useProblemReporter();
 const preview = ref<FilePreview | null>(null);
+const highlighted = ref<string | null>(null);
 const loading = ref(false);
 const showFull = ref(false);
+let loadSeq = 0;
 
 const focused = computed(() => {
   const current = preview.value;
@@ -39,14 +42,23 @@ const focused = computed(() => {
 async function load(): Promise<void> {
   const id = store.activeId;
   if (!id) return;
+  const seq = ++loadSeq;
+  highlighted.value = null;
   loading.value = true;
   try {
-    preview.value = await api.filePreview(id, props.path);
-  } catch (error) {
-    preview.value = null;
-    report(error);
-  } finally {
+    const file = await api.filePreview(id, props.path);
+    if (seq !== loadSeq) return;
+    preview.value = file;
     loading.value = false;
+    const html = file.binary ? null : await highlightCode(props.path, file.content);
+    if (seq === loadSeq) highlighted.value = html;
+  } catch (error) {
+    if (seq === loadSeq) {
+      preview.value = null;
+      report(error);
+    }
+  } finally {
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -92,7 +104,8 @@ watch(() => props.path, load);
         <span class="grow"></span>
         <button class="link" @click="showFull = false">{{ t("tools.showFocus") }}</button>
       </div>
-      <pre class="preview">{{ preview.content }}</pre>
+      <pre v-if="highlighted" class="preview" v-html="highlighted"></pre>
+      <pre v-else class="preview">{{ preview.content }}</pre>
     </template>
   </template>
 </template>

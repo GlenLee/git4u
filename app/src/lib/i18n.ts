@@ -701,7 +701,7 @@ const zh = {
     "点击提交栏的 AI 按钮时，才会把已暂存的 diff 发送到你配置的接口；不点击不发送。",
   "settings.ai.endpoint": "接口地址（OpenAI 兼容 chat/completions）",
   "settings.ai.endpointHint":
-    "例如 https://api.openai.com/v1/chat/completions，或本地 Ollama 的 .../v1/chat/completions。",
+    "填完整地址或只填到 /v1 都可以，会自动补成 .../chat/completions；也可以从下拉里选常见接口。",
   "settings.ai.model": "模型",
   "settings.ai.modelPlaceholder": "gpt-4o-mini",
   "settings.ai.apiKey": "API Key（本地接口可留空）",
@@ -1439,7 +1439,7 @@ const en: Messages = {
     "The staged diff is sent to your endpoint only when you click the AI button in the commit panel. Nothing is sent otherwise.",
   "settings.ai.endpoint": "Endpoint (OpenAI-compatible chat/completions)",
   "settings.ai.endpointHint":
-    "e.g. https://api.openai.com/v1/chat/completions, or .../v1/chat/completions for a local Ollama.",
+    "Use the full URL or stop at /v1 — .../chat/completions is appended automatically. Pick a common provider from the list or type your own.",
   "settings.ai.model": "Model",
   "settings.ai.modelPlaceholder": "gpt-4o-mini",
   "settings.ai.apiKey": "API key (optional for local endpoints)",
