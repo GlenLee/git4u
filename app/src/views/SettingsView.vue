@@ -572,6 +572,7 @@ function close(): void {
 
 async function reset(): Promise<void> {
   ui.resetSettings();
+  ui.settings.aiPrompt = defaultSystemPrompt();
   try {
     settingsView.value = await api.resetRepoSettings();
     settingsScope.value = "global";
@@ -622,7 +623,7 @@ async function resetSection(): Promise<void> {
   }
   if (activeSection.value === "automation") {
     ui.settings.commitTypes = DEFAULT_COMMIT_TYPES.map((item) => ({ ...item }));
-    ui.settings.aiPrompt = "";
+    ui.settings.aiPrompt = defaultSystemPrompt();
     message.success(t("settings.automation.resetDone"));
     return;
   }

@@ -130,8 +130,8 @@ async function requestCompletion(config: AiConfig, body: Record<string, unknown>
 /** 内置提示词；设置里留空时用它。 */
 export function defaultSystemPrompt(): string {
   return language.value === "zh"
-    ? "根据已暂存的 diff 写提交信息：同类型改动合并为一行，每行以类型前缀开头（如 feat:、fix:、docs:），简短说清即可。只输出提交信息，不要解释和代码块，使用简体中文。"
-    : "Write a commit message from the staged diff: merge changes of the same type into one line, start each line with its type prefix (e.g. feat:, fix:, docs:), and keep it short. Output only the message, no explanation or code fences. Use English.";
+    ? "根据暂存的 diff 写提交信息：面向业务、带上功能名，一行一个功能改动，同类型合并；只提关键技术，纯格式、注释、重命名等小改动合并或忽略；每行一句话、简短说清，并以类型前缀开头（如 feat:、fix:、docs:）。示例：feat: 仓库列表支持按名称过滤。只输出提交信息，不要解释和代码块，使用简体中文。"
+    : "Write a commit message from the staged diff: describe the business change and name the feature, one line per feature, merge changes of the same type; mention only key technologies and fold or ignore small edits such as formatting, comments and renames; keep each line to one short sentence starting with its type prefix (e.g. feat:, fix:, docs:). Example: feat: add name filter to the repository list. Output only the message, no explanation or code fences. Use English.";
 }
 
 /** 设置 → 自动化 里改过的提示词优先，留空用内置的。 */
