@@ -98,6 +98,8 @@ async function refresh(): Promise<void> {
           </button>
         </div>
 
+        <p v-if="problem.reason" class="reason">{{ problem.reason }}</p>
+
         <div v-if="problem.hints.length" class="hint">
           <div v-for="hint in problem.hints" :key="hint">· {{ hint }}</div>
         </div>
@@ -121,6 +123,7 @@ async function refresh(): Promise<void> {
           <pre v-if="problem.causes.length">{{ problem.causes.join("\n") }}</pre>
         </details>
 
+        <p v-if="problem.cli" class="hint">{{ t("problem.cliHint") }}</p>
         <div v-if="problem.cli" class="cmdrow">
           <code>{{ problem.cli }}</code>
           <button class="link" @click="copy(problem.cli)">{{ t("common.copy") }}</button>
@@ -175,6 +178,12 @@ async function refresh(): Promise<void> {
   font-size: 11.5px;
   line-height: 1.6;
   color: var(--text-faint);
+}
+.reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
 }
 .actions {
   display: flex;

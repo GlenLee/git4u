@@ -1009,7 +1009,7 @@ impl GitRead for SystemGit {
         let raw = self.run_bytes(&[
             "status",
             "--porcelain=v2",
-            "--untracked-files=normal",
+            "--untracked-files=all",
             "--ignore-submodules=none",
             "-z",
         ])?;
@@ -1924,6 +1924,14 @@ mod tests {
         let diff = repo.diff("hello.txt", false).unwrap();
         assert_eq!(diff.additions, 1);
         assert_eq!(diff.hunks.len(), 1);
+
+        // 未跟踪目录要展开到文件，左侧树才能显示嵌套内容。
+        fs::create_dir_all(dir.join("nested/inner")).unwrap();
+        fs::write(dir.join("nested/inner/file.txt"), "x\n").unwrap();
+        let nested = repo.status().unwrap();
+        assert!(nested.entries.iter().any(|entry| {
+            entry.path == "nested/inner/file.txt" && entry.worktree_state == ChangeKind::Untracked
+        }));
 
         let log = repo.log(10).unwrap();
         assert_eq!(log.len(), 1);

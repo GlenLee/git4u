@@ -250,6 +250,9 @@ kbd,
   color: var(--primary);
   opacity: 0.8;
 }
+.rtree .ri .rbranch.task {
+  color: var(--accent);
+}
 .rtree .ri .fstat {
   margin-left: auto;
   font-family: var(--mono);
@@ -453,87 +456,11 @@ kbd,
   min-height: 0;
   width: 100%;
 }
-.guide {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
-  flex: none;
-  flex-wrap: wrap;
-}
-.gstep {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.gstep .num {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--bg-input);
-  border: 1px solid var(--border-strong);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10.5px;
-  flex: none;
-}
-.gstep .hint {
-  display: block;
-  font-size: 10.5px;
-  color: var(--text-faint);
-  line-height: 1.35;
-}
-.gstep.done .num {
-  background: var(--success);
-  border-color: var(--success);
-  color: var(--primary-text);
-  font-weight: 700;
-}
-.gstep.done {
-  border-color: color-mix(in srgb, var(--success) 35%, transparent);
-}
-.gstep.active {
-  border-color: var(--primary);
-  background: var(--accent-dim);
-  color: var(--text);
-}
-.gstep.active .num {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-text);
-  font-weight: 700;
-}
-.gstep.warn {
-  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
-}
-.gstep.warn .num {
-  background: var(--warning);
-  border-color: var(--warning);
-  color: var(--primary-text);
-  font-weight: 700;
-}
-button.gstep {
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-button.gstep:hover {
-  border-color: var(--primary);
-}
 .ws {
   display: flex;
   flex: 1;
   min-height: 0;
+  position: relative;
 }
 .filepane {
   width: 300px;
@@ -551,13 +478,25 @@ button.gstep:hover {
   min-height: 0;
 }
 .commitpane {
-  width: 320px;
-  flex: none;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 340px;
+  z-index: 20;
   border-left: 1px solid var(--border);
   background: var(--bg-panel);
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.24);
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+.commit-slide-enter-active,
+.commit-slide-leave-active {
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+.commit-slide-enter-from,
+.commit-slide-leave-to {
+  transform: translateX(100%);
+  opacity: 0;
 }
 .panehead {
   display: flex;
@@ -1394,6 +1333,16 @@ button.gstep:hover {
 }
 .problem-toast-action:hover {
   background: var(--bg-hover);
+}
+.problem-toast-reason {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* ---------- 响应式 ---------- */

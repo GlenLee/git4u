@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { NButton, NCheckbox, NInput, useMessage, type InputInst } from "naive-ui";
+import { NButton, NCheckbox, NInput, useMessage } from "naive-ui";
 import DiffViewer from "@/components/DiffViewer.vue";
 import GitignoreModal from "@/components/GitignoreModal.vue";
 import { api } from "@/ipc";
 import type { FileDiff, StatusEntry } from "@/ipc/types";
+import { generateCommitMessage, loadAiConfig } from "@/lib/ai";
 import { buildFileTree, flattenTree, pathsUnderDirectory, type TreeDirNode } from "@/lib/fileTree";
 import { t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
@@ -26,7 +27,7 @@ const mode = computed({
 });
 const runHooks = ref(true);
 const commitMessage = ref("");
-const messageInput = ref<InputInst | null>(null);
+const aiBusy = ref(false);
 
 const ignoreOpen = ref(false);
 
@@ -124,48 +125,6 @@ const commitBlockReason = computed(() => {
   if (!commitMessage.value.trim()) return t("workspace.blockWriteMessage");
   return "";
 });
-
-/** 顶部步骤条只反映真实状态：当前该做哪一步，而不是固定显示 1/2/3。 */
-const guide = computed(() => {
-  const upstream = store.status?.upstream ?? null;
-  const ahead = upstream?.ahead ?? 0;
-  const behind = upstream?.behind ?? 0;
-  const staged = store.stagedCount;
-  const message = commitMessage.value.trim().length > 0;
-
-  const stage = store.conflictCount
-    ? { tone: "warn", hint: t("workspace.guideConflicts", { n: store.conflictCount }) }
-    : staged
-      ? { tone: "done", hint: t("workspace.stagedCount", { n: staged }) }
-      : { tone: "active", hint: t("workspace.guideUnstaged", { n: store.unstagedCount }) };
-
-  const commit = !staged
-    ? { tone: "", hint: t("workspace.guideStageFirst") }
-    : message
-      ? { tone: "done", hint: t("workspace.guideCommitReady") }
-      : { tone: "active", hint: t("workspace.guideWriteMessage") };
-
-  const push = behind
-    ? { tone: "warn", hint: t("workspace.guideBehind", { n: behind }) }
-    : ahead
-      ? { tone: "active", hint: t("workspace.guideAhead", { n: ahead }) }
-      : upstream
-        ? { tone: "done", hint: t("workspace.guideSynced", { name: upstream.name }) }
-        : { tone: "", hint: t("workspace.guideNoUpstream") };
-
-  return { stage, commit, push };
-});
-
-const cleanHint = computed(() => {
-  const upstream = store.status?.upstream;
-  if (upstream?.ahead) return t("workspace.guideCleanAhead", { n: upstream.ahead });
-  if (upstream?.behind) return t("workspace.guideCleanBehind", { n: upstream.behind });
-  return t("workspace.guideCleanHint");
-});
-
-function stepBadge(tone: string, num: string): string {
-  return tone === "done" ? "✓" : tone === "warn" ? "!" : num;
-}
 
 const cliCommand = computed(() => {
   const text = commitMessage.value.trim().split("\n")[0];
@@ -352,6 +311,29 @@ async function undoCommit(oid: string): Promise<void> {
   }
 }
 
+async function fillWithAi(): Promise<void> {
+  if (aiBusy.value || !store.stagedCount || !store.activeId) return;
+  if (!loadAiConfig()) {
+    message.warning(t("workspace.aiNotConfigured"), { duration: 6000 });
+    return;
+  }
+  aiBusy.value = true;
+  try {
+    commitMessage.value = await generateCommitMessage(store.activeId, store.stagedEntries);
+    message.success(t("workspace.aiFilled"));
+  } catch (error) {
+    report({
+      kind: "commandFailed",
+      human: t("workspace.aiFailed"),
+      causeChain: [error instanceof Error ? error.message : String(error)],
+      suggestions: [],
+      cliEquivalent: null,
+    });
+  } finally {
+    aiBusy.value = false;
+  }
+}
+
 async function doCommit(amend: boolean): Promise<void> {
   if (amend ? !canAmend.value : !canCommit.value) return;
   try {
@@ -394,7 +376,12 @@ async function copy(text: string): Promise<void> {
 }
 
 function onGlobalKey(event: KeyboardEvent): void {
-  if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && canCommit.value) {
+  if (
+    store.commitOpen &&
+    (event.ctrlKey || event.metaKey) &&
+    event.key === "Enter" &&
+    canCommit.value
+  ) {
     event.preventDefault();
     void doCommit(false);
   }
@@ -406,49 +393,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
 
 <template>
   <div class="workspace">
-    <div v-if="store.status" class="guide">
-      <div v-if="!store.status.entries.length" class="gstep done">
-        <span class="num">✓</span>
-        <span>
-          <b>{{ t("workspace.guideClean") }}</b>
-          <span class="hint">{{ cleanHint }}</span>
-        </span>
-      </div>
-      <template v-else>
-        <div class="gstep" :class="guide.stage.tone">
-          <span class="num">{{ stepBadge(guide.stage.tone, "1") }}</span>
-          <span>
-            <b>{{ t("workspace.changeSelection") }}</b>
-            <span class="hint">{{ guide.stage.hint }}</span>
-          </span>
-        </div>
-        <span class="faint">→</span>
-        <button
-          type="button"
-          class="gstep"
-          :class="guide.commit.tone"
-          :title="t('workspace.guideFocusMessage')"
-          @click="messageInput?.focus()"
-        >
-          <span class="num">{{ stepBadge(guide.commit.tone, "2") }}</span>
-          <span>
-            <b>{{ t("workspace.writeMessage") }}</b>
-            <span class="hint">{{ guide.commit.hint }}</span>
-          </span>
-        </button>
-        <span class="faint">→</span>
-        <div class="gstep" :class="guide.push.tone">
-          <span class="num">{{ stepBadge(guide.push.tone, "3") }}</span>
-          <span>
-            <b>{{ t("workspace.pushStep") }}</b>
-            <span class="hint">{{ guide.push.hint }}</span>
-          </span>
-        </div>
-      </template>
-      <span class="grow"></span>
-      <span v-if="store.unstagedCount" class="faint small">{{ t("workspace.stageExplain") }}</span>
-    </div>
-
     <div class="ws">
       <aside class="filepane">
         <div class="panehead">
@@ -604,12 +548,22 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
         </div>
       </section>
 
-      <aside class="commitpane">
+      <transition name="commit-slide">
+        <aside v-if="store.commitOpen" class="commitpane">
         <div class="panehead">
           <b>{{ t("workspace.commit") }}</b>
           <span class="badge" :class="store.stagedCount ? 'b-green' : 'plain'">
             {{ t("workspace.willCommit", { n: store.stagedCount }) }}
           </span>
+          <span class="grow"></span>
+          <n-button
+            size="tiny"
+            quaternary
+            :title="t('common.close')"
+            @click="store.commitOpen = false"
+          >
+            ×
+          </n-button>
         </div>
 
         <div class="commitbody">
@@ -629,11 +583,20 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
           </div>
 
           <div>
-            <label class="small muted" style="display: block; margin-bottom: 5px">
-              {{ t("workspace.messageLabel") }}
-            </label>
+            <div class="row" style="margin-bottom: 5px">
+              <label class="small muted">{{ t("workspace.messageLabel") }}</label>
+              <span class="grow"></span>
+              <n-button
+                size="tiny"
+                quaternary
+                :loading="aiBusy"
+                :disabled="!store.stagedCount || aiBusy"
+                @click="fillWithAi"
+              >
+                ✨ {{ t("workspace.aiFill") }}
+              </n-button>
+            </div>
             <n-input
-              ref="messageInput"
               v-model:value="commitMessage"
               type="textarea"
               :rows="5"
@@ -694,7 +657,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
             {{ t("workspace.commitFootNote") }}
           </div>
         </div>
-      </aside>
+        </aside>
+      </transition>
     </div>
 
     <GitignoreModal v-model:show="ignoreOpen" />

@@ -138,7 +138,13 @@ export const useRepoStore = defineStore("repo", () => {
   const tags = ref<TagInfo[]>([]);
   const loading = ref(false);
   const hydrating = ref(true);
+  /** 右侧提交栏是否滑出；顶栏 Commit 与提交面板共用。 */
+  const commitOpen = ref(false);
   const lastError = ref<string | null>(null);
+  /** 原始错误对象；状态栏用 lastError 文案，问题抽屉用这个还原原因。 */
+  const lastErrorSource = ref<unknown>(null);
+  /** repoId → 正在执行的轻量任务栈，左侧仓库列表展示最后一项。 */
+  const tasks = ref<Record<string, string[]>>({});
   const settings = shallowRef<SettingsView | null>(null);
 
   const activeRepo = computed(() => repos.value.find((r) => r.id === activeId.value) ?? null);
@@ -189,6 +195,7 @@ export const useRepoStore = defineStore("repo", () => {
       }
     } catch (error) {
       lastError.value = errorText(error);
+      lastErrorSource.value = error;
     } finally {
       hydrating.value = false;
     }
@@ -217,6 +224,7 @@ export const useRepoStore = defineStore("repo", () => {
 
   async function activate(id: string): Promise<void> {
     if (activeId.value === id && status.value) return;
+    commitOpen.value = false;
     activeId.value = id;
     await refreshAll(true);
     await loadSettings();
@@ -224,6 +232,7 @@ export const useRepoStore = defineStore("repo", () => {
 
   function showDashboard(): void {
     activeId.value = null;
+    commitOpen.value = false;
     status.value = null;
     log.value = [];
     branches.value = [];
@@ -244,25 +253,29 @@ export const useRepoStore = defineStore("repo", () => {
   async function refreshAll(showSpinner = false): Promise<void> {
     const id = activeId.value;
     if (!id) return;
-    if (showSpinner) loading.value = true;
-    try {
-      const [nextStatus, nextLog, listing] = await Promise.all([
-        api.status(id),
-        api.log(id, 500),
-        api.branches(id),
-      ]);
-      if (activeId.value !== id) return;
-      status.value = nextStatus;
-      log.value = nextLog;
-      branches.value = listing.branches;
-      tags.value = listing.tags;
-      syncSummary(nextStatus);
-      lastError.value = null;
-    } catch (error) {
-      lastError.value = errorText(error);
-    } finally {
-      loading.value = false;
-    }
+    await runTask(id, t("app.tasks.refresh"), async () => {
+      if (showSpinner) loading.value = true;
+      try {
+        const [nextStatus, nextLog, listing] = await Promise.all([
+          api.status(id),
+          api.log(id, 500),
+          api.branches(id),
+        ]);
+        if (activeId.value !== id) return;
+        status.value = nextStatus;
+        log.value = nextLog;
+        branches.value = listing.branches;
+        tags.value = listing.tags;
+        syncSummary(nextStatus);
+        lastError.value = null;
+        lastErrorSource.value = null;
+      } catch (error) {
+        lastError.value = errorText(error);
+        lastErrorSource.value = error;
+      } finally {
+        loading.value = false;
+      }
+    });
   }
 
   /** watcher/polling 用的轻量刷新：只拉状态，不阻塞界面。 */
@@ -338,13 +351,13 @@ export const useRepoStore = defineStore("repo", () => {
 
   async function fetch(remote?: string | null): Promise<void> {
     const id = requireActive();
-    await api.fetch(id, remote);
+    await runTask(id, t("app.tasks.fetch"), () => api.fetch(id, remote));
     await refreshAll(true);
   }
 
   async function pull(): Promise<void> {
     const id = requireActive();
-    await api.pull(id);
+    await runTask(id, t("app.tasks.pull"), () => api.pull(id));
     await refreshAll(true);
   }
 
@@ -354,14 +367,36 @@ export const useRepoStore = defineStore("repo", () => {
 
   async function push(allowRisky: boolean): Promise<void> {
     const id = requireActive();
-    const report = await api.pushAudit(id);
-    await api.push(id, null, !report.upstream, allowRisky);
+    await runTask(id, t("app.tasks.push"), async () => {
+      const report = await api.pushAudit(id);
+      await api.push(id, null, !report.upstream, allowRisky);
+    });
     await refreshAll(true);
   }
 
   function requireActive(): string {
     if (!activeId.value) throw new Error(t("common.openRepoFirst"));
     return activeId.value;
+  }
+
+  function taskLabel(repoId: string): string | undefined {
+    return tasks.value[repoId]?.at(-1);
+  }
+
+  /** 同一仓库的任务可能同时跑，用栈保证最后结束的那个也能正确清掉。 */
+  async function runTask<T>(repoId: string, label: string, run: () => Promise<T>): Promise<T> {
+    tasks.value = { ...tasks.value, [repoId]: [...(tasks.value[repoId] ?? []), label] };
+    try {
+      return await run();
+    } finally {
+      const stack = [...(tasks.value[repoId] ?? [])];
+      const at = stack.lastIndexOf(label);
+      if (at >= 0) stack.splice(at, 1);
+      const next = { ...tasks.value };
+      if (stack.length) next[repoId] = stack;
+      else delete next[repoId];
+      tasks.value = next;
+    }
   }
 
   return {
@@ -373,7 +408,10 @@ export const useRepoStore = defineStore("repo", () => {
     tags,
     loading,
     hydrating,
+    commitOpen,
     lastError,
+    lastErrorSource,
+    taskLabel,
     settings,
     activeRepo,
     currentBranch,

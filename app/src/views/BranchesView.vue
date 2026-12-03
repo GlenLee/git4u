@@ -14,6 +14,11 @@ const selectedName = ref<string>(store.currentBranch);
 const createOpen = ref(false);
 const newName = ref("");
 const checkoutAfter = ref(true);
+const checkoutTarget = ref<BranchInfo | null>(null);
+const checkoutConfirmOpen = ref(false);
+const dirtyCount = computed(
+  () => store.stagedCount + store.unstagedCount + store.conflictCount,
+);
 
 const selectedBranch = computed<BranchInfo | null>(
   () => store.branches.find((b) => b.name === selectedName.value) ?? null,
@@ -49,6 +54,24 @@ async function checkout(branch: BranchInfo): Promise<void> {
   } catch (error) {
     report(error);
   }
+}
+
+/** 脏工作区先解释改动会跟着切换走，Git 拒绝时也不会静默丢代码。 */
+function requestCheckout(branch: BranchInfo): void {
+  if (branch.isRemote || branch.isCurrent) return;
+  if (dirtyCount.value > 0) {
+    checkoutTarget.value = branch;
+    checkoutConfirmOpen.value = true;
+    return;
+  }
+  void checkout(branch);
+}
+
+async function confirmCheckout(): Promise<void> {
+  const branch = checkoutTarget.value;
+  checkoutConfirmOpen.value = false;
+  checkoutTarget.value = null;
+  if (branch) await checkout(branch);
 }
 
 async function create(): Promise<void> {
@@ -100,7 +123,7 @@ function updateTime(ts: number): string {
           class="tnode"
           :class="{ active: selectedName === branch.name, current: branch.isCurrent }"
           @click="selectedName = branch.name"
-          @dblclick="checkout(branch)"
+          @dblclick="requestCheckout(branch)"
         >
           <span class="gicon">
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -119,7 +142,7 @@ function updateTime(ts: number): string {
             v-if="!branch.isCurrent"
             class="row-action"
             :title="t('branches.checkoutTooltip')"
-            @click.stop="checkout(branch)"
+            @click.stop="requestCheckout(branch)"
           >
             {{ t("branches.checkout") }}
           </button>
@@ -176,7 +199,7 @@ function updateTime(ts: number): string {
             v-if="selectedBranch && !selectedBranch.isCurrent && !selectedBranch.isRemote"
             size="small"
             type="primary"
-            @click="checkout(selectedBranch)"
+            @click="requestCheckout(selectedBranch)"
           >
             {{ t("branches.checkout") }}
           </n-button>
@@ -243,6 +266,9 @@ function updateTime(ts: number): string {
           @keyup.enter="create"
         />
         <n-checkbox v-model:checked="checkoutAfter">{{ t("branches.checkoutAfter") }}</n-checkbox>
+        <span v-if="checkoutAfter && dirtyCount" class="small" style="color: var(--warning)">
+          {{ t("branches.createDirtyWarn") }}
+        </span>
         <span class="faint small">{{ t("branches.baseHead") }}</span>
       </div>
       <template #footer>
@@ -251,6 +277,27 @@ function updateTime(ts: number): string {
           <n-button size="small" @click="createOpen = false">{{ t("common.cancel") }}</n-button>
           <n-button size="small" type="primary" :disabled="!newName.trim()" @click="create">
             {{ t("branches.create") }}
+          </n-button>
+        </div>
+      </template>
+    </n-modal>
+
+    <n-modal
+      v-model:show="checkoutConfirmOpen"
+      preset="card"
+      :title="t('branches.checkoutWarnTitle')"
+      style="width: min(520px, 92vw)"
+    >
+      <div class="col">
+        <p>{{ t("branches.checkoutWarn", { n: dirtyCount }) }}</p>
+        <p class="faint small">{{ t("branches.checkoutWarnSolution") }}</p>
+      </div>
+      <template #footer>
+        <div class="row">
+          <span class="grow"></span>
+          <n-button size="small" @click="checkoutConfirmOpen = false">{{ t("common.cancel") }}</n-button>
+          <n-button size="small" type="primary" @click="confirmCheckout">
+            {{ t("branches.checkoutAnyway") }}
           </n-button>
         </div>
       </template>

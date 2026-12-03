@@ -3,7 +3,7 @@ import { useMessage } from "naive-ui";
 import { useRouter } from "vue-router";
 import { openSettingsWindow } from "@/ipc";
 import type { G4uError, Suggestion } from "@/ipc/types";
-import { midStateLabel, t } from "@/lib/i18n";
+import { midStateLabel, t, type MessageKey } from "@/lib/i18n";
 import { useRepoStore } from "@/stores/repo";
 
 export type ProblemRisk = "safe" | "caution" | "dangerous";
@@ -23,6 +23,8 @@ export interface Problem {
   id: number;
   kind: string | null;
   title: string;
+  /** 一句白话原因，直接进 toast 与抽屉。 */
+  reason: string | null;
   causes: string[];
   cli: string | null;
   actions: ProblemAction[];
@@ -34,12 +36,53 @@ export interface Problem {
 interface ErrorDescription {
   kind: string | null;
   title: string;
+  reason: string | null;
   causes: string[];
   cli: string | null;
   suggestions: Suggestion[];
 }
 
 const MAX_PROBLEMS = 20;
+
+// shortcut: 原因与建议按错误码在前端翻译；后端改成多语言文案后删掉这几张表。
+const KIND_REASONS: Record<string, MessageKey> = {
+  notARepo: "problem.reason.notARepo",
+  gitNotFound: "problem.reason.gitNotFound",
+  noSuchRepo: "problem.reason.noSuchRepo",
+  indexLocked: "problem.reason.indexLocked",
+  identityMissing: "problem.reason.identityMissing",
+  authFailed: "problem.reason.authFailed",
+  checkoutConflict: "problem.reason.checkoutConflict",
+  midStateBlocking: "problem.reason.midStateBlocking",
+  nothingToCommit: "problem.reason.nothingToCommit",
+  emptyMessage: "problem.reason.emptyMessage",
+  internal: "problem.reason.internal",
+};
+
+/** 有些建议没有可点的前端动作，只展示白话提示。 */
+export function suggestionHint(suggestion: Suggestion, kind: string | null): string {
+  if (suggestion.action === "manual") {
+    if (kind === "checkoutConflict") return t("problem.hint.manual.checkoutConflict");
+    if (kind === "authFailed") return t("problem.hint.manual.ssh");
+    return t("problem.hint.manual");
+  }
+  if (suggestion.action === "push.audit") return t("problem.hint.pushAudit");
+  return suggestion.label;
+}
+
+function firstLine(text: string): string {
+  const line = text
+    .split(/\r?\n/)
+    .map((part) => part.trim())
+    .find(Boolean) ?? "";
+  return line.length > 180 ? `${line.slice(0, 177)}…` : line;
+}
+
+function reasonFor(kind: string | null, causes: string[]): string | null {
+  const key = kind ? KIND_REASONS[kind] : undefined;
+  if (key) return t(key);
+  return causes.map(firstLine).find(Boolean) || null;
+}
 
 const problems = ref<Problem[]>([]);
 const drawerOpen = ref(false);
@@ -69,10 +112,13 @@ export function clearProblems(): void {
 export function describeError(error: unknown): ErrorDescription {
   if (error && typeof error === "object" && "human" in error) {
     const shaped = error as G4uError;
+    const causes = (shaped.causeChain ?? []).filter(Boolean);
+    const kind = shaped.kind ?? null;
     return {
-      kind: shaped.kind ?? null,
+      kind,
       title: shaped.human || t("common.operationFailed"),
-      causes: (shaped.causeChain ?? []).filter(Boolean),
+      reason: reasonFor(kind, causes),
+      causes,
       cli: shaped.cliEquivalent ?? null,
       suggestions: shaped.suggestions ?? [],
     };
@@ -83,7 +129,7 @@ export function describeError(error: unknown): ErrorDescription {
       : typeof error === "string"
         ? error
         : t("common.operationFailedRetry");
-  return { kind: null, title, causes: [], cli: null, suggestions: [] };
+  return { kind: null, title, reason: null, causes: [], cli: null, suggestions: [] };
 }
 
 interface ActionContext {
@@ -155,7 +201,7 @@ export function useProblemReporter() {
           run: handler.run,
         });
       } else {
-        hints.push(suggestion.label);
+        hints.push(suggestionHint(suggestion, description.kind));
       }
     }
 
@@ -163,6 +209,7 @@ export function useProblemReporter() {
       id: nextId++,
       kind: description.kind,
       title: description.title,
+      reason: description.reason,
       causes: description.causes,
       cli: description.cli,
       actions: resolved,
@@ -173,9 +220,12 @@ export function useProblemReporter() {
 
     message.error(
       () =>
-        h("span", [
-          problem.title,
-          h("button", { class: "problem-toast-action", onClick: openProblems }, t("problem.open")),
+        h("div", [
+          h("span", [
+            problem.title,
+            h("button", { class: "problem-toast-action", onClick: openProblems }, t("problem.open")),
+          ]),
+          problem.reason ? h("div", { class: "problem-toast-reason" }, problem.reason) : null,
         ]),
       { duration: 8000, closable: true },
     );

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Git4U</title>
+  <!-- Wordmark uses Segoe UI Black; regenerate the PNG on Windows so the glyphs match. -->
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="1024">
+      <stop offset="0" stop-color="#1d1d26"/>
+      <stop offset="1" stop-color="#09090c"/>
+    </linearGradient>
+    <linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="280" y1="280" x2="800" y2="820">
+      <stop offset="0" stop-color="#a5f7da"/>
+      <stop offset="1" stop-color="#2ec18f"/>
+    </linearGradient>
+    <linearGradient id="wm" gradientUnits="userSpaceOnUse" x1="150" y1="540" x2="850" y2="1010">
+      <stop offset="0" stop-color="#63e2b7"/>
+      <stop offset="1" stop-color="#2ec18f"/>
+    </linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="512" cy="460" r="430">
+      <stop offset="0" stop-color="#63e2b7" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#63e2b7" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip"><rect width="1024" height="1024" rx="222"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" rx="222" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="222" fill="url(#glow)"/>
+  <rect x="2" y="2" width="1020" height="1020" rx="220" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="4"/>
+  <g clip-path="url(#clip)">
+    <g transform="translate(492 580) scale(0.9333)" fill="none" stroke="url(#wm)" stroke-opacity=".10"
+       stroke-width="84" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M -112 0 V 300"/>
+      <path d="M -112 0 L -212 180 H -72"/>
+      <path d="M 48 0 V 230 C 48 310 258 310 258 230 V 0"/>
+    </g>
+    <text x="512" y="450" text-anchor="middle" font-family="'Segoe UI Black','Segoe UI',Arial,sans-serif"
+          font-weight="900" font-size="400" letter-spacing="2" fill="url(#mint)">GIT</text>
+  </g>
+</svg>

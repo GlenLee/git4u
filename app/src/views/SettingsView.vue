@@ -24,6 +24,7 @@ import { api, closeSettingsWindow, errorText, isTauri, notifySettingsChanged, on
   SettingsScope,
   SettingsView,
 } from "@/ipc/types";
+import { clearAiConfig, loadAiConfig, saveAiConfig, type AiConfig } from "@/lib/ai";
 import { LANGUAGES, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { useRepoStore, useUiStore, type UiTheme } from "@/stores/repo";
@@ -70,7 +71,7 @@ const fieldIndex: Record<SectionKey, string[]> = {
   shortcuts: ["快捷键", "Ctrl", "改键", "shortcut", "keybind", "rebind"],
   gitconfig: ["gitconfig", "全局配置", "仓库配置", "config", "global", "repository"],
   external: ["Diff", "Merge", "Editor", "外部工具", "external", "tool"],
-  ai: ["AI", "Provider", "模型", "密钥", "model", "key"],
+  ai: ["AI", "Provider", "接口", "模型", "密钥", "endpoint", "model", "key"],
   workspace: ["文件视图", "Diff", "刷新", "默认工作目录", "导入", "file", "view", "refresh", "workdir", "clone", "import"],
   about: ["版本", "Git", "数据目录", "version", "data", "directory"],
 };
@@ -119,6 +120,30 @@ const themeHint = computed(
 
 const info = ref<AppInfo | null>(null);
 const infoError = ref("");
+const ai = ref<AiConfig>(
+  loadAiConfig() ?? { endpoint: "", model: "", apiKey: "" },
+);
+
+function saveAi(): void {
+  const config = {
+    endpoint: ai.value.endpoint.trim(),
+    model: ai.value.model.trim(),
+    apiKey: ai.value.apiKey.trim(),
+  };
+  if (!config.endpoint || !config.model) {
+    message.warning(t("settings.ai.required"));
+    return;
+  }
+  saveAiConfig(config);
+  ai.value = config;
+  message.success(t("settings.ai.saved"));
+}
+
+function removeAi(): void {
+  clearAiConfig();
+  ai.value = { endpoint: "", model: "", apiKey: "" };
+  message.success(t("settings.ai.cleared"));
+}
 
 const DEFAULT_REPO_SETTINGS: RepoSettings = {
   pullStrategy: "merge",
@@ -986,11 +1011,36 @@ async function resetSection(): Promise<void> {
 
         <template v-else-if="activeSection === 'ai'">
           <div class="settings-field">
-            <label>{{ t("settings.ai.title") }}</label>
-            <div class="note">
-              {{ t("settings.ai.note") }}
-            </div>
+            <label>{{ t("settings.ai.endpoint") }}</label>
+            <n-input
+              v-model:value="ai.endpoint"
+              placeholder="https://api.openai.com/v1/chat/completions"
+            />
+            <div class="affect">{{ t("settings.ai.endpointHint") }}</div>
           </div>
+
+          <div class="settings-field">
+            <label>{{ t("settings.ai.model") }}</label>
+            <n-input v-model:value="ai.model" :placeholder="t('settings.ai.modelPlaceholder')" />
+          </div>
+
+          <div class="settings-field">
+            <label>{{ t("settings.ai.apiKey") }}</label>
+            <n-input
+              v-model:value="ai.apiKey"
+              type="password"
+              show-password-on="click"
+              :placeholder="t('settings.ai.apiKeyPlaceholder')"
+            />
+            <div class="affect">{{ t("settings.ai.storage") }}</div>
+          </div>
+
+          <div class="settings-actions">
+            <n-button size="small" type="primary" @click="saveAi">{{ t("common.save") }}</n-button>
+            <n-button size="small" @click="removeAi">{{ t("settings.ai.clear") }}</n-button>
+          </div>
+
+          <div class="note">{{ t("settings.ai.note") }}</div>
         </template>
 
         <template v-else>

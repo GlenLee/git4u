@@ -65,6 +65,16 @@ async function doPull(): Promise<void> {
   await syncAction(t("app.pullDone"), () => repo.pull());
 }
 
+async function toggleCommit(): Promise<void> {
+  if (!repo.activeId) return;
+  if (route.path === "/workspace" && repo.commitOpen) {
+    repo.commitOpen = false;
+    return;
+  }
+  if (route.path !== "/workspace") await router.push("/workspace");
+  repo.commitOpen = true;
+}
+
 async function doPush(): Promise<void> {
   if (syncBusy.value) return;
   syncBusy.value = true;
@@ -144,9 +154,9 @@ watch(() => ui.settings.refreshInterval, startPolling);
 
 // 后台/自动刷新失败也要进问题抽屉，否则状态栏有红字但抽屉是空的。
 watch(
-  () => repo.lastError,
-  (text) => {
-    if (text) report(text);
+  () => repo.lastErrorSource,
+  (error) => {
+    if (error) report(error);
   },
 );
 
@@ -319,6 +329,7 @@ async function removeRepo(id: string): Promise<void> {
         ⟳
       </n-button>
       <template v-if="repo.activeRepo">
+        <n-button size="small" quaternary @click="toggleCommit">{{ t("workspace.commit") }}</n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doFetch">Fetch</n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doPull">Pull</n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doPush">Push</n-button>
@@ -345,7 +356,14 @@ async function removeRepo(id: string): Promise<void> {
             <span class="rmeta">
               <span class="name">{{ item.name }}</span>
               <span
-                v-if="item.valid"
+                v-if="repo.taskLabel(item.id)"
+                class="rbranch task"
+                :title="repo.taskLabel(item.id)"
+              >
+                ⟳ {{ repo.taskLabel(item.id) }}
+              </span>
+              <span
+                v-else-if="item.valid"
                 class="rbranch"
                 :title="item.head?.branch ?? t('nav.detachedHead')"
               >
