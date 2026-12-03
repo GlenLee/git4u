@@ -292,6 +292,11 @@ export interface CommitSummary {
   authorEmail: string;
   committedAt: number;
   refs: string[];
+  pushed: boolean;
+}
+
+export interface UndoPlan {
+  commits: number;
 }
 
 export interface FileStat {

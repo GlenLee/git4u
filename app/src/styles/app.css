@@ -1053,6 +1053,36 @@ kbd,
   font-size: 12.5px;
   min-width: 0;
 }
+.history-legend {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+.history-legend .legend-title {
+  color: var(--text-faint);
+}
+.history-legend .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.hicon {
+  flex: none;
+  color: var(--text-muted);
+}
+.hicon.unpushed {
+  color: var(--warning);
+}
+.hicon.merge {
+  color: var(--purple);
+}
 .commit-row {
   display: flex;
   align-items: center;
@@ -1373,6 +1403,117 @@ kbd,
 }
 .note b {
   color: var(--info);
+}
+
+/* ---------- 维护工具（各工具组件共用） ---------- */
+.facts {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.facts dt {
+  color: var(--text-faint);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tool-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.tool-table th,
+.tool-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.tool-table th {
+  color: var(--text-faint);
+  font-weight: 500;
+  font-size: 11.5px;
+}
+.preview {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-sunken);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cmdrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 11.5px;
+}
+.cmdrow code {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-sunken);
+  color: var(--text-muted);
+  font-family: var(--mono);
+}
+.link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.clickable {
+  cursor: pointer;
+}
+.clickable:hover {
+  background: var(--bg-hover);
+}
+.focus-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.focus {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-sunken);
+  overflow: auto;
+  max-height: 60vh;
+}
+.focus-line {
+  display: flex;
+  gap: 10px;
+  padding: 1px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.focus-line .ln {
+  width: 46px;
+  flex: none;
+  text-align: right;
+  color: var(--text-faint);
+  user-select: none;
+}
+.focus-line.hit {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
 }
 .progress {
   height: 6px;

@@ -34,6 +34,7 @@ import type {
   SecretFinding,
   SettingsScope,
   SettingsView,
+  UndoPlan,
 } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -51,7 +52,9 @@ interface Backend {
   gitignore(repoId: string): Promise<GitignoreFile>;
   writeGitignore(repoId: string, content: string, append: boolean): Promise<void>;
   files(repoId: string): Promise<string[]>;
+  treeFiles(repoId: string, revision: string): Promise<string[]>;
   filePreview(repoId: string, path: string): Promise<FilePreview>;
+  refFilePreview(repoId: string, revision: string, path: string): Promise<FilePreview>;
   fileImage(repoId: string, path: string): Promise<string | null>;
   fileImageDiff(repoId: string, path: string, staged: boolean): Promise<FileImageDiff>;
   largeFiles(repoId: string, limit: number): Promise<LargeFile[]>;
@@ -69,6 +72,7 @@ interface Backend {
   unstage(repoId: string, paths: string[]): Promise<void>;
   commit(repoId: string, message: string, amend: boolean, hooks: boolean): Promise<string>;
   undoLast(repoId: string, expectedAfter: string): Promise<string | null>;
+  undoTo(repoId: string, targetOid: string, dryRun: boolean): Promise<UndoPlan>;
   checkout(repoId: string, name: string): Promise<void>;
   createBranch(
     repoId: string,
@@ -116,7 +120,10 @@ const tauriBackend: Backend = {
   writeGitignore: (repoId, content, append) =>
     invoke<void>("repo_write_gitignore", { repoId, content, append }),
   files: (repoId) => invoke<string[]>("repo_files", { repoId }),
+  treeFiles: (repoId, revision) => invoke<string[]>("repo_tree_files", { repoId, revision }),
   filePreview: (repoId, path) => invoke<FilePreview>("repo_file_preview", { repoId, path }),
+  refFilePreview: (repoId, revision, path) =>
+    invoke<FilePreview>("repo_ref_file_preview", { repoId, revision, path }),
   fileImage: (repoId, path) => invoke<string | null>("repo_file_image", { repoId, path }),
   fileImageDiff: (repoId, path, staged) =>
     invoke<FileImageDiff>("repo_file_image_diff", { repoId, path, staged }),
@@ -138,6 +145,8 @@ const tauriBackend: Backend = {
     invoke<string>("commit_create", { repoId, message, amend, runHooks }),
   undoLast: (repoId, expectedAfter) =>
     invoke<string | null>("repo_undo_last", { repoId, expectedAfter }),
+  undoTo: (repoId, targetOid, dryRun) =>
+    invoke<UndoPlan>("repo_undo_to", { repoId, targetOid, dryRun }),
   checkout: (repoId, name) => invoke<void>("branch_checkout", { repoId, name }),
   createBranch: (repoId, name, start, checkout) =>
     invoke<void>("branch_create", { repoId, name, start, checkout }),

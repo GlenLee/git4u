@@ -9,6 +9,7 @@ import type {
   RepoSummary,
   SettingsView,
   TagInfo,
+  UndoPlan,
 } from "@/ipc/types";
 import {
   DEFAULT_COMMIT_TYPES,
@@ -384,6 +385,14 @@ export const useRepoStore = defineStore("repo", () => {
     return restored !== null;
   }
 
+  /** 预览（dryRun）或执行撤销到指定提交：改动保留在暂存区。 */
+  async function undoTo(targetOid: string, dryRun: boolean): Promise<UndoPlan> {
+    const id = requireActive();
+    const plan = await api.undoTo(id, targetOid, dryRun);
+    if (!dryRun) await refreshAll(true);
+    return plan;
+  }
+
   async function checkout(name: string): Promise<void> {
     const id = requireActive();
     await api.checkout(id, name);
@@ -486,6 +495,7 @@ export const useRepoStore = defineStore("repo", () => {
     unstage,
     commit,
     undoLast,
+    undoTo,
     checkout,
     createBranch,
     fetch,

@@ -20,7 +20,7 @@ use g4u_model::{
     ErrorKind, FileDiff, FileImageDiff, FilePreview, G4uError, GitignoreFile, IgnoreMatch,
     LargeFile, LockInfo, LockReport, ObjectStats, Oid, ProxyEntry, ProxyInput, PushAuditReport,
     ReflogEntry, RemoteInfo, RepoId, RepoSettings, RepoStatus, RepoSummary, Risk, SecretFinding,
-    SettingsScope, SettingsView,
+    SettingsScope, SettingsView, UndoPlan,
 };
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -744,6 +744,49 @@ impl RepoService {
         Ok(Some(before))
     }
 
+    /// 预览或执行「撤销到某提交」：soft reset 到目标的第一个父提交，改动保留在暂存区。
+    /// 只允许撤销当前分支上、且未推送到远端的提交。
+    pub fn undo_to(&self, id: &str, target: &str, dry_run: bool) -> Result<UndoPlan, G4uError> {
+        let session = self.session(id)?;
+        let _guard = session.write_lock.lock().unwrap();
+        let current = session.git.rev_parse_head()?;
+        if !session.git.is_ancestor(target, &current)? {
+            return Err(
+                G4uError::new(ErrorKind::CommandFailed, "只能撤销当前分支上的提交。")
+                    .with_suggestions(vec![suggest("刷新后重试", Risk::Safe, "repo.refresh")]),
+            );
+        }
+        if session.git.is_pushed(target)? {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "该提交已推送到远端，撤销会让本地分支与远端分叉。",
+            ));
+        }
+        let Some(parent) = session.git.first_parent(target)? else {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "第一个提交没有父提交，无法撤销。",
+            ));
+        };
+        let commits = session.git.count_commits(&current, &parent)?;
+        if dry_run {
+            return Ok(UndoPlan { commits });
+        }
+        let backup_ref = session.git.create_backup_ref("undo", &current)?;
+        session.git.reset_soft(&parent)?;
+        let _ = self.append_journal(JournalEntry {
+            repo_id: id.to_string(),
+            at: now_ms(),
+            op: "undo".into(),
+            before: Some(current),
+            after: Some(parent),
+            backup_ref: Some(backup_ref),
+            undoable: false,
+        });
+        session.bump();
+        Ok(UndoPlan { commits })
+    }
+
     pub fn checkout_branch(&self, id: &str, name: &str) -> Result<(), G4uError> {
         let session = self.session(id)?;
         let _guard = session.write_lock.lock().unwrap();
@@ -959,19 +1002,35 @@ impl RepoService {
                 G4uError::new(ErrorKind::CommandFailed, format!("无法读取文件: {err}"))
             })?
         };
-        let binary = bytes.iter().take(8192).any(|byte| *byte == 0);
-        let content = if binary {
-            String::new()
-        } else {
-            String::from_utf8_lossy(&bytes).into_owned()
-        };
-        Ok(FilePreview {
-            path: path.to_string(),
+        Ok(preview_bytes(path, size, truncated, &bytes))
+    }
+
+    /// 分支/标签浏览：某个提交里的全部文件路径。
+    pub fn tree_files(&self, id: &str, revision: &str) -> Result<Vec<String>, G4uError> {
+        self.session(id)?.git.tree_files(revision)
+    }
+
+    /// 分支/标签浏览：读取该提交中的文件内容，而不是当前工作区版本。
+    pub fn ref_file_preview(
+        &self,
+        id: &str,
+        revision: &str,
+        path: &str,
+    ) -> Result<FilePreview, G4uError> {
+        let session = self.session(id)?;
+        let path = safe_relative_path(path)?;
+        let bytes = session.git.file_at(revision, path)?.ok_or_else(|| {
+            G4uError::new(ErrorKind::CommandFailed, format!("文件不存在: {path}"))
+        })?;
+        const LIMIT: usize = 512 * 1024;
+        let size = bytes.len() as u64;
+        let truncated = bytes.len() > LIMIT;
+        Ok(preview_bytes(
+            path,
             size,
-            binary,
             truncated,
-            content,
-        })
+            &bytes[..bytes.len().min(LIMIT)],
+        ))
     }
 
     /// 差异预览：把工作区图片读成 data URL；非图片或过大时返回 None。
@@ -1462,6 +1521,22 @@ fn safe_relative_path(relative: &str) -> Result<&str, G4uError> {
     Ok(relative)
 }
 
+/// 统一文件预览的二进制判断与文本转换；调用方负责按上限裁剪 `bytes`。
+fn preview_bytes(path: &str, size: u64, truncated: bool, bytes: &[u8]) -> FilePreview {
+    let binary = bytes.iter().take(8192).any(|byte| *byte == 0);
+    FilePreview {
+        path: path.to_string(),
+        size,
+        binary,
+        truncated,
+        content: if binary {
+            String::new()
+        } else {
+            String::from_utf8_lossy(bytes).into_owned()
+        },
+    }
+}
+
 fn svg_mime(path: &str) -> Option<&'static str> {
     let ext = Path::new(path).extension()?.to_str()?;
     ext.eq_ignore_ascii_case("svg").then_some("image/svg+xml")
@@ -1696,6 +1771,70 @@ mod tests {
     }
 
     #[test]
+    fn undo_to_previews_counts_and_blocks_pushed_commits() {
+        let root = std::env::temp_dir().join(format!(
+            "g4u-undo-to-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo_dir = root.join("repo");
+        let state_dir = root.join("state");
+        fs::create_dir_all(&repo_dir).unwrap();
+        git(&repo_dir, &["init", "-q"]);
+        git(&repo_dir, &["config", "user.email", "test@example.com"]);
+        git(&repo_dir, &["config", "user.name", "Test"]);
+
+        let service = RepoService::new(state_dir.clone());
+        let summary = service.open(repo_dir.to_str().unwrap()).unwrap();
+        let id = summary.id.clone();
+
+        fs::write(repo_dir.join("a.txt"), "one\n").unwrap();
+        service.stage(&id, &[]).unwrap();
+        let first = service.commit(&id, "one\n", false, true).unwrap();
+
+        fs::write(repo_dir.join("a.txt"), "two\n").unwrap();
+        service.stage(&id, &[]).unwrap();
+        let second = service.commit(&id, "two\n", false, true).unwrap();
+
+        fs::write(repo_dir.join("a.txt"), "three\n").unwrap();
+        service.stage(&id, &[]).unwrap();
+        let third = service.commit(&id, "three\n", false, true).unwrap();
+
+        // 根提交没有父提交，不能 soft reset。
+        assert!(service.undo_to(&id, &first, true).is_err());
+
+        let plan = service.undo_to(&id, &second, true).unwrap();
+        assert_eq!(plan.commits, 2);
+        // 预览不改 HEAD。
+        assert_eq!(service.log(&id, 10).unwrap()[0].oid, third);
+
+        let plan = service.undo_to(&id, &second, false).unwrap();
+        assert_eq!(plan.commits, 2);
+        assert_eq!(service.log(&id, 10).unwrap()[0].oid, first);
+        assert!(service.status(&id).unwrap().staged_count() > 0);
+        let journal = fs::read_to_string(state_dir.join("journal.jsonl")).unwrap();
+        assert!(journal.contains("\"op\":\"undo\""), "{journal}");
+        assert!(!service.backup_refs(&id).unwrap().is_empty());
+
+        // 已推送的提交不允许撤销。
+        let remote_dir = root.join("remote.git");
+        fs::create_dir_all(&remote_dir).unwrap();
+        git(&remote_dir, &["init", "--bare", "-q"]);
+        git(
+            &repo_dir,
+            &["remote", "add", "origin", remote_dir.to_str().unwrap()],
+        );
+        git(&repo_dir, &["push", "-q", "origin", "HEAD:main"]);
+        assert!(service.log(&id, 10).unwrap()[0].pushed);
+        assert!(service.undo_to(&id, &first, true).is_err());
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn tool_preview_and_large_files_stay_in_worktree() {
         let root = std::env::temp_dir().join(format!(
             "g4u-tools-{}-{}",
@@ -1743,6 +1882,15 @@ mod tests {
         let binary = service.file_preview(&id, "binary.bin").unwrap();
         assert!(binary.binary);
         assert!(binary.content.is_empty());
+
+        let branch = service.branches(&id).unwrap().branches[0].full_name.clone();
+        let tree = service.tree_files(&id, &branch).unwrap();
+        assert!(tree.contains(&"src/a.txt".to_string()), "{tree:?}");
+        let head_svg = service.ref_file_preview(&id, &branch, "logo.svg").unwrap();
+        assert!(head_svg.content.contains("one"));
+        assert!(service
+            .ref_file_preview(&id, &branch, "../outside.txt")
+            .is_err());
 
         assert_eq!(
             service.file_image(&id, "pic.png").unwrap().as_deref(),

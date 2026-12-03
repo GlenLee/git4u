@@ -288,18 +288,6 @@ async function removeRepo(id: string): Promise<void> {
         <router-link
           class="navitem"
           :class="{
-            active: !showDashboard && route.path === '/tools',
-            disabled: !repo.activeId,
-          }"
-          to="/tools"
-          @click="guardNav"
-          :title="t('nav.toolsTitle')"
-        >
-          {{ t("nav.tools") }}
-        </router-link>
-        <router-link
-          class="navitem"
-          :class="{
             active: !showDashboard && route.path === '/history',
             disabled: !repo.activeId,
           }"
@@ -319,6 +307,18 @@ async function removeRepo(id: string): Promise<void> {
           :title="t('nav.branchesTitle')"
         >
           {{ t("nav.branches") }}<span class="n">{{ branchCount }}</span>
+        </router-link>
+        <router-link
+          class="navitem"
+          :class="{
+            active: !showDashboard && route.path === '/tools',
+            disabled: !repo.activeId,
+          }"
+          to="/tools"
+          @click="guardNav"
+          :title="t('nav.toolsTitle')"
+        >
+          {{ t("nav.tools") }}
         </router-link>
         <button
           type="button"

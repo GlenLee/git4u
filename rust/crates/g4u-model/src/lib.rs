@@ -516,6 +516,16 @@ pub struct CommitSummary {
     pub author_email: String,
     pub committed_at: i64,
     pub refs: Vec<String>,
+    /// 是否可从远端跟踪引用到达（即已推送）。
+    #[serde(default)]
+    pub pushed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoPlan {
+    /// 将要从当前分支移除的提交数（含目标及其后的提交）。
+    pub commits: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

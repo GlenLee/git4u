@@ -32,6 +32,7 @@ import type {
   SettingsView,
   StatusEntry,
   TagInfo,
+  UndoPlan,
 } from "./types";
 
 const oid = (seed: string) => (seed + "0".repeat(40)).slice(0, 40);
@@ -110,8 +111,8 @@ let credentials: CredentialEntry[] = [
 ];
 
 let commits: CommitSummary[] = [
-  commit("a1b2c3f4", ["9f8e7d10"], "feat: 支持 SSO 单点登录", "张三", now - 180, ["HEAD -> feature/sso"]),
-  commit("9f8e7d10", ["d4e5f620"], "fix: token 过期自动刷新", "张三", now - 3600, []),
+  commit("a1b2c3f4", ["9f8e7d10"], "feat: 支持 SSO 单点登录", "张三", now - 180, ["HEAD -> feature/sso"], false),
+  commit("9f8e7d10", ["d4e5f620"], "fix: token 过期自动刷新", "张三", now - 3600, [], false),
   commit("d4e5f620", ["c3d4e550"], "chore: 升级依赖 2026.11", "李四", now - 7200, ["main"]),
   commit("c3d4e550", ["77aa8890", "e9f0a140"], "merge: release/2.3 → main", "李四", now - 26 * 3600, []),
   commit("77aa8890", ["b7c8d930"], "release: 2.3.0", "王五", now - 27 * 3600, ["tag: v2.3.0", "release/2.3"]),
@@ -129,6 +130,7 @@ function commit(
   author: string,
   committedAt: number,
   refs: string[],
+  pushed = true,
 ): CommitSummary {
   return {
     oid: c(seed),
@@ -139,6 +141,7 @@ function commit(
     authorEmail: `${author}@example.com`,
     committedAt,
     refs,
+    pushed,
   };
 }
 
@@ -150,7 +153,7 @@ let branches: BranchInfo[] = [
   branch("origin/main", "c3d4e550", false, true),
   branch("origin/develop", "b7c8d930", false, true),
   branch("origin/feature/api", "e9f0a140", false, true),
-  branch("origin/feature/sso", "a1b2c3f4", false, true),
+  branch("origin/feature/sso", "d4e5f620", false, true),
   branch("origin/release/2.3", "77aa8890", false, true),
 ];
 
@@ -312,6 +315,17 @@ function detail(selected: CommitSummary): CommitDetail {
   };
 }
 
+function demoPreview(path: string): FilePreview {
+  const content = `// 预览（演示数据）\n// ${path}\n`;
+  return {
+    path,
+    size: content.length,
+    binary: false,
+    truncated: false,
+    content,
+  };
+}
+
 export const mockBackend = {
   async info(): Promise<AppInfo> {
     return {
@@ -404,16 +418,28 @@ export const mockBackend = {
     void repoId;
     return [...new Set(entries.map((entry) => entry.path))].sort();
   },
+  async treeFiles(repoId: string, revision: string): Promise<string[]> {
+    void repoId;
+    void revision;
+    return [
+      "Cargo.toml",
+      "README.md",
+      "assets/logo.svg",
+      ...new Set(entries.map((entry) => entry.path)),
+    ].sort();
+  },
   async filePreview(repoId: string, path: string): Promise<FilePreview> {
     void repoId;
-    const content = `// 预览（演示数据）\n// ${path}\n`;
-    return {
-      path,
-      size: content.length,
-      binary: false,
-      truncated: false,
-      content,
-    };
+    return demoPreview(path);
+  },
+  async refFilePreview(
+    repoId: string,
+    revision: string,
+    path: string,
+  ): Promise<FilePreview> {
+    void repoId;
+    void revision;
+    return demoPreview(path);
   },
   async fileImage(repoId: string, path: string): Promise<string | null> {
     void repoId;
@@ -557,7 +583,7 @@ export const mockBackend = {
     const firstLine = message.split("\n")[0] || "chore: commit";
     const next = c("f" + Math.random().toString(16).slice(2, 8));
     if (amend && commits[0]) {
-      commits[0] = { ...commits[0], summary: firstLine, oid: next, shortOid: next.slice(0, 7) };
+      commits[0] = { ...commits[0], summary: firstLine, oid: next, shortOid: next.slice(0, 7), pushed: false };
     } else {
       commits = [
         {
@@ -569,6 +595,7 @@ export const mockBackend = {
           authorEmail: "me@example.com",
           committedAt: Math.floor(Date.now() / 1000),
           refs: ["HEAD -> feature/sso"],
+          pushed: false,
         },
         ...commits.map((x) => ({ ...x, refs: x.refs.filter((r) => !r.startsWith("HEAD")) })),
       ];
@@ -585,6 +612,18 @@ export const mockBackend = {
     head.oid = lastCommit.headOid;
     lastCommit = null;
     return head.oid;
+  },
+  async undoTo(repoId: string, targetOid: string, dryRun: boolean): Promise<UndoPlan> {
+    void repoId;
+    const at = commits.findIndex((item) => item.oid === targetOid);
+    if (at < 0) throw new Error("mock: commit not found");
+    const removed = at + 1;
+    if (dryRun) return { commits: removed };
+    const parent = commits[at].parents[0] ?? null;
+    commits = commits.slice(at + 1);
+    head.oid = parent;
+    lastCommit = null;
+    return { commits: removed };
   },
   async checkout(repoId: string, name: string): Promise<void> {
     void repoId;

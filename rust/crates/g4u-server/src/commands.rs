@@ -5,7 +5,7 @@ use g4u_model::{
     CredentialInput, CredentialValidation, EnvReport, EolReport, FileDiff, FileImageDiff,
     FilePreview, G4uError, GitignoreFile, IgnoreMatch, LargeFile, LockReport, ObjectStats, Oid,
     ProxyEntry, ProxyInput, PushAuditReport, ReflogEntry, RemoteInfo, RepoSettings, RepoStatus,
-    RepoSummary, SecretFinding, SettingsScope, SettingsView,
+    RepoSummary, SecretFinding, SettingsScope, SettingsView, UndoPlan,
 };
 use tauri::{Manager, State};
 
@@ -129,6 +129,27 @@ pub async fn repo_file_preview(
 ) -> Result<FilePreview, G4uError> {
     let service = state.service.clone();
     blocking(move || service.file_preview(&repo_id, &path)).await
+}
+
+#[tauri::command]
+pub async fn repo_tree_files(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    revision: String,
+) -> Result<Vec<String>, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.tree_files(&repo_id, &revision)).await
+}
+
+#[tauri::command]
+pub async fn repo_ref_file_preview(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    revision: String,
+    path: String,
+) -> Result<FilePreview, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.ref_file_preview(&repo_id, &revision, &path)).await
 }
 
 #[tauri::command]
@@ -293,6 +314,17 @@ pub async fn repo_undo_last(
 ) -> Result<Option<Oid>, G4uError> {
     let service = state.service.clone();
     blocking(move || service.undo_last(&repo_id, &expected_after)).await
+}
+
+#[tauri::command]
+pub async fn repo_undo_to(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    target_oid: String,
+    dry_run: bool,
+) -> Result<UndoPlan, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.undo_to(&repo_id, &target_oid, dry_run)).await
 }
 
 #[tauri::command]

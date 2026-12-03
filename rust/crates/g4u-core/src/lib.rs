@@ -6,6 +6,7 @@
 //!
 //! shortcut: M0 只实现 CLI 引擎；读路径性能达标（gix）在 M0 性能门之后接入。
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,8 @@ pub trait GitRead: Send + Sync {
     fn status(&self) -> Result<RepoStatus, G4uError>;
     fn log(&self, limit: usize) -> Result<Vec<CommitSummary>, G4uError>;
     fn branches(&self) -> Result<BranchListing, G4uError>;
+    /// 某个分支/标签指向的提交中的全部文件路径。
+    fn tree_files(&self, revision: &str) -> Result<Vec<String>, G4uError>;
     fn diff(&self, path: &str, staged: bool) -> Result<FileDiff, G4uError>;
     /// 读取某个版本的文件内容；`revision` 为空表示暂存区，不存在返回 None。
     fn file_at(&self, revision: &str, path: &str) -> Result<Option<Vec<u8>>, G4uError>;
@@ -738,6 +741,45 @@ impl SystemGit {
             .map(|s| s.trim().to_string())
     }
 
+    /// 远端跟踪引用可达的提交集合：用于标记“已推送 / 未推送”。
+    // shortcut: 每次 log 全量 rev-list --remotes；超大仓库再按时间边界或缓存优化。
+    pub fn pushed_oids(&self) -> Result<HashSet<String>, G4uError> {
+        let raw = self.run(&["rev-list", "--remotes"])?;
+        Ok(raw
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// 单个提交是否可从某个远端跟踪分支到达。
+    pub fn is_pushed(&self, oid: &str) -> Result<bool, G4uError> {
+        Ok(!self
+            .run(&["branch", "-r", "--contains", oid])?
+            .trim()
+            .is_empty())
+    }
+
+    /// `ancestor` 是否为 `descendant` 的祖先（含相等）。
+    pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, G4uError> {
+        Ok(self
+            .run_optional(&["merge-base", "--is-ancestor", ancestor, descendant])?
+            .is_some())
+    }
+
+    /// 第一个父提交；根提交返回 None。
+    pub fn first_parent(&self, oid: &str) -> Result<Option<Oid>, G4uError> {
+        let raw = self.run(&["rev-list", "--parents", "-n", "1", oid])?;
+        Ok(raw.split_whitespace().nth(1).map(str::to_string))
+    }
+
+    /// `from` 可达但 `exclude` 不可达的提交数。
+    pub fn count_commits(&self, from: &str, exclude: &str) -> Result<u32, G4uError> {
+        self.run(&["rev-list", "--count", from, &format!("^{exclude}")])
+            .map(|raw| raw.trim().parse().unwrap_or(0))
+    }
+
     /// 写入 `refs/git4u/backup/<UTC 时间>-<label>`，返回引用名。
     pub fn create_backup_ref(&self, label: &str, oid: &str) -> Result<String, G4uError> {
         let label: String = label
@@ -1177,6 +1219,7 @@ impl GitRead for SystemGit {
         ])?;
 
         let mut commits = Vec::new();
+        let pushed = self.pushed_oids().unwrap_or_default();
         for record in raw.split(|b| *b == 0x1e) {
             if record.is_empty() {
                 continue;
@@ -1200,13 +1243,14 @@ impl GitRead for SystemGit {
                 .collect();
             commits.push(CommitSummary {
                 short_oid: oid.chars().take(7).collect(),
-                oid,
+                oid: oid.clone(),
                 parents,
                 author_name: get(2),
                 author_email: get(3),
                 committed_at: get(4).parse().unwrap_or(0),
                 summary: get(5),
                 refs,
+                pushed: pushed.contains(&oid),
             });
         }
         Ok(commits)
@@ -1303,6 +1347,21 @@ impl GitRead for SystemGit {
         Ok(BranchListing { branches, tags })
     }
 
+    fn tree_files(&self, revision: &str) -> Result<Vec<String>, G4uError> {
+        if revision.is_empty() || revision.starts_with('-') {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "无效的分支或标签。",
+            ));
+        }
+        let raw = self.run_bytes(&["ls-tree", "-r", "-z", "--name-only", revision])?;
+        Ok(raw
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect())
+    }
+
     fn diff(&self, path: &str, staged: bool) -> Result<FileDiff, G4uError> {
         let tracked = self
             .execute(&["ls-files", "--error-unmatch", "--", path], None)
@@ -1353,13 +1412,14 @@ impl GitRead for SystemGit {
         let full_oid = get(0);
         let commit = CommitSummary {
             short_oid: full_oid.chars().take(7).collect(),
-            oid: full_oid,
+            oid: full_oid.clone(),
             parents: get(1).split_whitespace().map(|s| s.to_string()).collect(),
             summary: get(5),
             author_name: get(2),
             author_email: get(3),
             committed_at: get(4).parse().unwrap_or(0),
             refs: Vec::new(),
+            pushed: self.is_pushed(&full_oid).unwrap_or(false),
         };
 
         let name_status = self
@@ -1944,6 +2004,14 @@ mod tests {
         assert!(nested.entries.iter().any(|entry| {
             entry.path == "nested/inner/file.txt" && entry.worktree_state == ChangeKind::Untracked
         }));
+
+        let tree = repo.tree_files("HEAD").unwrap();
+        assert_eq!(tree, vec!["hello.txt".to_string()]);
+        assert_eq!(
+            repo.file_at("HEAD", "hello.txt").unwrap().as_deref(),
+            Some(&b"one\ntwo\n"[..])
+        );
+        assert!(repo.tree_files("--help").is_err());
 
         let log = repo.log(10).unwrap();
         assert_eq!(log.len(), 1);

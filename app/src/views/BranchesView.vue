@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { NButton, NCheckbox, NInput, NModal, useMessage } from "naive-ui";
-import type { BranchInfo } from "@/ipc/types";
+import { api } from "@/ipc";
+import type { BranchInfo, FilePreview } from "@/ipc/types";
+import { buildPathTree, flattenPathTree } from "@/lib/fileTree";
 import { localeTag, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { useRepoStore } from "@/stores/repo";
@@ -23,6 +25,28 @@ const dirtyCount = computed(
 const selectedBranch = computed<BranchInfo | null>(
   () => store.branches.find((b) => b.name === selectedName.value) ?? null,
 );
+const tab = ref<"detail" | "files">("detail");
+const refName = computed(() => {
+  if (selectedBranch.value) return selectedBranch.value.fullName;
+  if (selectedName.value.startsWith("tag:")) return `refs/tags/${selectedName.value.slice(4)}`;
+  return "";
+});
+const treePaths = ref<string[]>([]);
+const treeLoading = ref(false);
+const collapsedRefDirs = ref<Set<string>>(new Set());
+const selectedPath = ref("");
+const preview = ref<FilePreview | null>(null);
+const previewLoading = ref(false);
+// shortcut: 一次性加载并渲染完整文件树；超大仓库再改成按目录懒加载。
+const treeRows = computed(() =>
+  flattenPathTree(
+    buildPathTree(treePaths.value),
+    (path) => collapsedRefDirs.value.has(path),
+  ),
+);
+let treeSeq = 0;
+let previewSeq = 0;
+
 const localBranches = computed(() => store.branches.filter((b) => !b.isRemote));
 const remoteGroups = computed(() => {
   const map = new Map<string, BranchInfo[]>();
@@ -44,6 +68,65 @@ watch(
   },
   { immediate: true },
 );
+
+watch([refName, tab], () => {
+  if (tab.value === "files") void loadRefTree();
+});
+
+async function loadRefTree(): Promise<void> {
+  const id = store.activeId;
+  const ref = refName.value;
+  if (!id || !ref) return;
+  const seq = ++treeSeq;
+  previewSeq++;
+  treeLoading.value = true;
+  treePaths.value = [];
+  collapsedRefDirs.value = new Set();
+  selectedPath.value = "";
+  preview.value = null;
+  previewLoading.value = false;
+  try {
+    const paths = await api.treeFiles(id, ref);
+    if (seq === treeSeq) treePaths.value = paths;
+  } catch (error) {
+    if (seq === treeSeq) report(error);
+  } finally {
+    if (seq === treeSeq) treeLoading.value = false;
+  }
+}
+
+function toggleRefDir(path: string): void {
+  const next = new Set(collapsedRefDirs.value);
+  if (next.has(path)) next.delete(path);
+  else next.add(path);
+  collapsedRefDirs.value = next;
+}
+
+async function selectRefFile(path: string): Promise<void> {
+  const id = store.activeId;
+  const ref = refName.value;
+  if (!id || !ref) return;
+  const seq = ++previewSeq;
+  selectedPath.value = path;
+  previewLoading.value = true;
+  try {
+    const file = await api.refFilePreview(id, ref, path);
+    if (seq === previewSeq) preview.value = file;
+  } catch (error) {
+    if (seq === previewSeq) {
+      preview.value = null;
+      report(error);
+    }
+  } finally {
+    if (seq === previewSeq) previewLoading.value = false;
+  }
+}
+
+function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 async function checkout(branch: BranchInfo): Promise<void> {
   if (branch.isRemote || branch.isCurrent) return;
@@ -185,7 +268,7 @@ function updateTime(ts: number): string {
     </div>
 
     <div class="bright">
-      <div class="panel">
+      <div class="panel" :class="{ 'files-panel': tab === 'files' }">
         <div class="panel-head">
           <b style="color: var(--text)">
             {{ selectedName.startsWith("tag:") ? t("branches.tag") : t("branches.detail") }}
@@ -194,6 +277,14 @@ function updateTime(ts: number): string {
           <span v-else-if="selectedName.startsWith('tag:')" class="badge b-yellow">
             {{ selectedName.slice(4) }}
           </span>
+          <div class="seg" role="group">
+            <button :class="{ on: tab === 'detail' }" @click="tab = 'detail'">
+              {{ t("branches.tabDetail") }}
+            </button>
+            <button :class="{ on: tab === 'files' }" @click="tab = 'files'">
+              {{ t("branches.tabFiles") }}
+            </button>
+          </div>
           <span class="grow"></span>
           <n-button
             v-if="selectedBranch && !selectedBranch.isCurrent && !selectedBranch.isRemote"
@@ -212,8 +303,83 @@ function updateTime(ts: number): string {
             {{ t("branches.copyName") }}
           </n-button>
         </div>
-        <div class="panel-body">
-          <template v-if="selectedBranch">
+        <div class="panel-body" :class="{ 'file-body': tab === 'files' }">
+          <div v-if="tab === 'files'" class="refbrowse">
+            <div class="reftree">
+              <div class="refbar">
+                <b>{{ t("branches.tabFiles") }}</b>
+                <span class="faint small">
+                  {{ t("branches.fileCount", { n: treePaths.length }) }}
+                </span>
+                <span class="grow"></span>
+                <button class="link" :disabled="!refName" @click="loadRefTree">
+                  {{ t("common.refresh") }}
+                </button>
+              </div>
+              <div class="reftreelist">
+                <div v-if="!refName" class="faint small refhint">{{ t("branches.pick") }}</div>
+                <div v-else-if="treeLoading" class="faint small refhint">
+                  {{ t("branches.treeLoading") }}
+                </div>
+                <div v-else-if="!treePaths.length" class="faint small refhint">
+                  {{ t("branches.treeEmpty") }}
+                </div>
+                <template v-else>
+                  <div
+                    v-for="row in treeRows"
+                    :key="row.node.path"
+                    class="refnode"
+                    :class="{
+                      active: row.node.kind === 'file' && selectedPath === row.node.path,
+                      dir: row.node.kind === 'dir',
+                    }"
+                    :style="{ paddingLeft: `${8 + row.depth * 12}px` }"
+                    @click="row.node.kind === 'dir' ? toggleRefDir(row.node.path) : selectRefFile(row.node.path)"
+                  >
+                    <span class="chevron">
+                      {{
+                        row.node.kind === "dir"
+                          ? collapsedRefDirs.has(row.node.path)
+                            ? "▸"
+                            : "▾"
+                          : ""
+                      }}
+                    </span>
+                    <span class="grow ellipsis refname">{{ row.node.name }}</span>
+                    <span v-if="row.node.kind === 'dir'" class="faint small">
+                      {{ row.node.fileCount }}
+                    </span>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <div class="refpreview">
+              <div class="refbar">
+                <span v-if="selectedPath" class="mono small ellipsis">{{ selectedPath }}</span>
+                <span v-else class="faint small">{{ t("branches.pickFile") }}</span>
+                <span class="grow"></span>
+                <span v-if="preview" class="faint small">
+                  {{ t("branches.size") }} {{ sizeText(preview.size) }}
+                </span>
+              </div>
+              <div class="refpreviewbody">
+                <div v-if="previewLoading" class="faint small">
+                  {{ t("branches.fileLoading") }}
+                </div>
+                <div v-else-if="preview?.binary" class="faint small">
+                  {{ t("branches.binary") }}
+                </div>
+                <template v-else-if="preview">
+                  <div v-if="preview.truncated" class="faint small mb8">
+                    {{ t("branches.truncated") }}
+                  </div>
+                  <pre class="refpre">{{ preview.content }}</pre>
+                </template>
+                <div v-else class="faint small">{{ t("branches.pickFile") }}</div>
+              </div>
+            </div>
+          </div>
+          <template v-else-if="selectedBranch">
             <dl class="branch-facts">
               <dt>{{ t("branches.name") }}</dt>
               <dd class="mono">{{ selectedBranch.name }}</dd>
@@ -304,3 +470,113 @@ function updateTime(ts: number): string {
     </n-modal>
   </div>
 </template>
+
+<style scoped>
+.files-panel {
+  flex: 1;
+  min-height: 0;
+}
+.file-body {
+  padding: 0;
+  overflow: hidden;
+}
+.refbrowse {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.reftree {
+  width: 260px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+.refpreview {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.refbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  flex: none;
+}
+.reftreelist,
+.refpreviewbody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.reftreelist {
+  padding: 4px 0;
+}
+.refpreviewbody {
+  padding: 10px;
+}
+.refhint {
+  padding: 6px 10px;
+}
+.refnode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+  cursor: default;
+}
+.refnode:hover {
+  background: var(--bg-hover);
+}
+.refnode.active {
+  background: var(--accent-dim);
+}
+.refnode .refname {
+  font-family: var(--mono);
+}
+.refnode.dir,
+.refnode.dir .refname {
+  color: var(--primary);
+}
+.refnode.dir .refname {
+  font-family: var(--ui);
+  font-weight: 500;
+}
+.refnode.dir:hover .refname {
+  color: var(--primary-hover);
+}
+.refnode .chevron {
+  width: 10px;
+  flex: none;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+.refbar .link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+}
+.refbar .link:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+.refpre {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>

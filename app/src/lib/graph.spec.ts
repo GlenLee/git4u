@@ -12,6 +12,7 @@ function commit(oid: string, parents: string[]): CommitSummary {
     authorEmail: "test@example.com",
     committedAt: 0,
     refs: [],
+    pushed: false,
   };
 }
 

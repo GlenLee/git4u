@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
-import { NButton, NInput, useMessage } from "naive-ui";
+import { NButton, NInput, NModal, useMessage } from "naive-ui";
 import { api } from "@/ipc";
-import type { CommitDetail, CommitSummary } from "@/ipc/types";
+import type { CommitDetail, CommitSummary, UndoPlan } from "@/ipc/types";
+import HistoryIcon from "@/components/HistoryIcon.vue";
 import { relativeTime } from "@/lib/format";
 import { buildGraph } from "@/lib/graph";
 import { localeTag, t } from "@/lib/i18n";
@@ -31,6 +32,73 @@ const filtered = computed(() => {
 });
 
 const graph = computed(() => buildGraph(filtered.value));
+
+const unpushedCount = computed(() => store.log.filter((commit) => !commit.pushed).length);
+
+/** 当前 HEAD 的祖先集合：只有这些提交能 soft reset 撤销。 */
+const headAncestors = computed(() => {
+  const parents = new Map(store.log.map((commit) => [commit.oid, commit.parents]));
+  const seen = new Set<string>();
+  const stack = store.status?.head.oid ? [store.status.head.oid] : [];
+  while (stack.length) {
+    const oid = stack.pop();
+    if (!oid || seen.has(oid)) continue;
+    seen.add(oid);
+    for (const parent of parents.get(oid) ?? []) stack.push(parent);
+  }
+  return seen;
+});
+
+const selectedCommit = computed(
+  () => store.log.find((commit) => commit.oid === selectedOid.value) ?? null,
+);
+
+const canUndo = computed(() => {
+  const commit = selectedCommit.value;
+  return (
+    !!commit &&
+    !commit.pushed &&
+    commit.parents.length > 0 &&
+    !store.status?.midState &&
+    headAncestors.value.has(commit.oid)
+  );
+});
+
+const undoOpen = ref(false);
+const undoTarget = ref<CommitSummary | null>(null);
+const undoCount = ref(0);
+
+async function undoCommit(commit: CommitSummary, count: number): Promise<void> {
+  await store.undoTo(commit.oid, false);
+  undoOpen.value = false;
+  message.success(t("history.undoDone", { n: count }));
+}
+
+async function requestUndo(): Promise<void> {
+  const commit = selectedCommit.value;
+  if (!commit) return;
+  try {
+    const plan: UndoPlan = await store.undoTo(commit.oid, true);
+    if (plan.commits <= 1) {
+      await undoCommit(commit, plan.commits);
+      return;
+    }
+    undoTarget.value = commit;
+    undoCount.value = plan.commits;
+    undoOpen.value = true;
+  } catch (error) {
+    report(error);
+  }
+}
+
+async function confirmUndo(): Promise<void> {
+  if (!undoTarget.value) return;
+  try {
+    await undoCommit(undoTarget.value, undoCount.value);
+  } catch (error) {
+    report(error);
+  }
+}
 
 watch(
   filtered,
@@ -91,6 +159,18 @@ function refClass(ref: string): string {
   return "b-green";
 }
 
+function refHint(ref: string): string {
+  if (ref.startsWith("HEAD -> ")) return t("history.legendHead");
+  if (ref.startsWith("tag: ")) return t("history.legendTag");
+  if (ref.includes("/")) return t("history.legendRemote");
+  return t("history.legendLocal");
+}
+
+/** origin/HEAD 只是远端默认分支的符号别名，和 origin/main 重复，隐藏避免噪音。 */
+function visibleRefs(refs: string[]): string[] {
+  return refs.filter((ref) => !ref.endsWith("/HEAD"));
+}
+
 function fileLetter(change: string): string {
   if (change === "added") return "A";
   if (change === "deleted") return "D";
@@ -117,6 +197,9 @@ async function copy(text: string): Promise<void> {
         <n-input v-model:value="query" size="small" clearable :placeholder="t('history.search')" />
       </div>
       <span class="faint small">{{ t("history.count", { shown: filtered.length, total: store.log.length }) }}</span>
+      <span v-if="unpushedCount" class="badge b-yellow" :title="t('history.unpushedTitle')">
+        {{ t("history.unpushedCount", { n: unpushedCount }) }}
+      </span>
       <span class="grow"></span>
       <n-button size="small" quaternary @click="store.refreshAll(true)">⟳ {{ t("common.refresh") }}</n-button>
     </div>
@@ -159,9 +242,18 @@ async function copy(text: string): Promise<void> {
           </svg>
           <span class="chash" :title="commit.oid">{{ commit.shortOid }}</span>
           <span class="grow ellipsis" :title="commit.summary">{{ commit.summary }}</span>
-          <template v-for="ref in commit.refs" :key="ref">
+          <HistoryIcon
+            v-if="commit.parents.length > 1"
+            kind="merge"
+            :title="t('history.mergeTitle')"
+          />
+          <HistoryIcon
+            :kind="commit.pushed ? 'pushed' : 'unpushed'"
+            :title="commit.pushed ? t('history.pushedTitle') : t('history.unpushedTitle')"
+          />
+          <template v-for="ref in visibleRefs(commit.refs)" :key="ref">
             <span v-if="isTag(ref)" class="tagchip">{{ refText(ref) }}</span>
-            <span v-else class="badge" :class="refClass(ref)">{{ refText(ref) }}</span>
+            <span v-else class="badge" :class="refClass(ref)" :title="refHint(ref)">{{ refText(ref) }}</span>
           </template>
           <span class="avatar" :style="{ background: avatarColor(commit.authorName) }">
             {{ commit.authorName.slice(0, 1) }}
@@ -185,6 +277,13 @@ async function copy(text: string): Promise<void> {
           </p>
           <div class="row mt8 mb8">
             <span v-if="store.currentBranch" class="badge b-green">{{ store.currentBranch }}</span>
+            <span
+              class="badge"
+              :class="detail.commit.pushed ? 'plain' : 'b-yellow'"
+              :title="detail.commit.pushed ? t('history.pushedTitle') : t('history.unpushedTitle')"
+            >
+              {{ detail.commit.pushed ? t("history.pushed") : t("history.unpushed") }}
+            </span>
             <span class="badge plain">{{ t("history.parents", { n: detail.commit.parents.length }) }}</span>
           </div>
           <dl class="kv">
@@ -218,6 +317,9 @@ async function copy(text: string): Promise<void> {
             </div>
           </div>
           <div class="detail-actions">
+            <n-button v-if="canUndo" size="small" type="warning" secondary @click="requestUndo">
+              {{ t("history.undoCommit") }}
+            </n-button>
             <n-button size="small" @click="copy(detail.commit.oid)">{{ t("history.copyHash") }}</n-button>
             <n-button size="small" quaternary @click="copy(`git show ${detail.commit.shortOid}`)">
               {{ t("history.copyCommand") }}
@@ -231,5 +333,54 @@ async function copy(text: string): Promise<void> {
         <div v-else class="faint small">{{ t("history.pickCommit") }}</div>
       </aside>
     </div>
+
+    <div class="history-legend">
+      <span class="legend-title">{{ t("history.legend") }}</span>
+      <span class="legend-item">
+        <span class="badge b-blue">HEAD → main</span>{{ t("history.legendHead") }}
+      </span>
+      <span class="legend-item">
+        <span class="badge b-green">main</span>{{ t("history.legendLocal") }}
+      </span>
+      <span class="legend-item">
+        <span class="badge b-purple">origin/main</span>{{ t("history.legendRemote") }}
+      </span>
+      <span class="legend-item">
+        <span class="tagchip">🏷 v1.0</span>{{ t("history.legendTag") }}
+      </span>
+      <span class="legend-item">
+        <HistoryIcon kind="unpushed" />{{ t("history.legendUnpushed") }}
+      </span>
+      <span class="legend-item">
+        <HistoryIcon kind="pushed" />{{ t("history.legendPushed") }}
+      </span>
+      <span class="legend-item">
+        <HistoryIcon kind="merge" />{{ t("history.legendMerge") }}
+      </span>
+    </div>
+
+    <n-modal
+      v-model:show="undoOpen"
+      preset="card"
+      :title="t('history.undoTitle')"
+      style="width: min(480px, 92vw)"
+    >
+      <div class="col">
+        <p>{{ t("history.undoConfirm", { n: undoCount }) }}</p>
+        <p class="faint small">{{ t("history.undoKeepStaged") }}</p>
+        <p v-if="undoTarget" class="faint small">
+          {{ undoTarget.shortOid }} · {{ undoTarget.summary }}
+        </p>
+      </div>
+      <template #footer>
+        <div class="row">
+          <span class="grow"></span>
+          <n-button size="small" @click="undoOpen = false">{{ t("common.cancel") }}</n-button>
+          <n-button size="small" type="warning" @click="confirmUndo">
+            {{ t("history.undoConfirmOk") }}
+          </n-button>
+        </div>
+      </template>
+    </n-modal>
   </div>
 </template>
