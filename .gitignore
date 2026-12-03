@@ -1,9 +1,12 @@
 target/
 node_modules/
 dist/
+release/
+promo/*.mp4
 .web/
 *.log
 .DS_Store
 
 /docs/
 /prototype/
+promo/.env

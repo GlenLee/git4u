@@ -161,9 +161,20 @@ pub struct AskpassCredential {
 // SystemGit
 // ---------------------------------------------------------------------------
 
+/// git 是控制台程序：GUI 进程直接 spawn 时，Windows 每次调用都会闪一个命令行窗口。
+fn git_command() -> Command {
+    let mut cmd = Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 /// 系统 git 版本（用于设置页「关于」；不依赖仓库）。
 pub fn git_version() -> String {
-    Command::new("git")
+    git_command()
         .arg("--version")
         .output()
         .ok()
@@ -184,7 +195,7 @@ pub fn clone_repo(
     credential: Option<&AskpassCredential>,
     proxy: Option<&str>,
 ) -> Result<(), G4uError> {
-    let mut cmd = Command::new("git");
+    let mut cmd = git_command();
     cmd.args(["-c", "core.quotepath=false", "clone", "--", url]);
     cmd.arg(dest);
     cmd.env("GIT_TERMINAL_PROMPT", "0");
@@ -244,12 +255,7 @@ impl SystemGit {
 
         let probe = |args: &[&str]| -> Option<String> {
             let started = Instant::now();
-            let out = Command::new("git")
-                .arg("-C")
-                .arg(path)
-                .args(args)
-                .output()
-                .ok()?;
+            let out = git_command().arg("-C").arg(path).args(args).output().ok()?;
             record_command(Some(path), args, started, &out, false);
             out.status
                 .success()
@@ -335,7 +341,7 @@ impl SystemGit {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new("git");
+        let mut cmd = git_command();
         cmd.arg("-C").arg(&self.workdir);
         cmd.args(["-c", "core.quotepath=false"]);
         cmd.args(args);
