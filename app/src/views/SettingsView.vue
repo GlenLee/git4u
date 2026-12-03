@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  NAutoComplete,
   NButton,
   NCheckbox,
   NInput,
@@ -127,27 +126,44 @@ const themeHint = computed(
 const info = ref<AppInfo | null>(null);
 const infoError = ref("");
 const ai = ref<AiConfig>(
-  loadAiConfig() ?? { endpoint: "", model: "", apiKey: "" },
+  loadAiConfig() ?? { apiStyle: "openai", endpoint: "", model: "", apiKey: "" },
 );
 
-/** 常见 OpenAI 兼容接口；选中即填入完整地址，也可以直接手输。 */
-const aiEndpointOptions = [
-  { label: "OpenAI", value: "https://api.openai.com/v1/chat/completions" },
-  { label: "DeepSeek", value: "https://api.deepseek.com/v1/chat/completions" },
-  { label: "Xiaomi MiMo", value: "https://api.xiaomimimo.com/v1/chat/completions" },
-  {
-    label: "通义千问 / Qwen",
-    value: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-  },
-  { label: "Ollama (localhost)", value: "http://localhost:11434/v1/chat/completions" },
-];
+/** 三种主流协议 + 自定义，覆盖不同厂商的接口格式。 */
+const aiStyleOptions = computed(() => [
+  { label: t("settings.ai.style.openai"), value: "openai" },
+  { label: t("settings.ai.style.responses"), value: "responses" },
+  { label: t("settings.ai.style.anthropic"), value: "anthropic" },
+  { label: t("settings.ai.style.gemini"), value: "gemini" },
+  { label: t("settings.ai.style.custom"), value: "custom" },
+]);
 
-function saveAi(): void {
-  const config = {
+const aiEndpointPlaceholder = computed(() => {
+  switch (ai.value.apiStyle) {
+    case "responses":
+      return "https://api.openai.com/v1";
+    case "anthropic":
+      return "https://api.anthropic.com/v1";
+    case "gemini":
+      return "https://generativelanguage.googleapis.com/v1beta";
+    case "custom":
+      return "https://example.com/v1/chat/completions";
+    default:
+      return "https://api.xiaomimimo.com/v1";
+  }
+});
+
+function aiFormConfig(): AiConfig {
+  return {
+    apiStyle: ai.value.apiStyle,
     endpoint: ai.value.endpoint.trim(),
     model: ai.value.model.trim(),
     apiKey: ai.value.apiKey.trim(),
   };
+}
+
+function saveAi(): void {
+  const config = aiFormConfig();
   if (!config.endpoint || !config.model) {
     message.warning(t("settings.ai.required"));
     return;
@@ -159,7 +175,7 @@ function saveAi(): void {
 
 function removeAi(): void {
   clearAiConfig();
-  ai.value = { endpoint: "", model: "", apiKey: "" };
+  ai.value = { apiStyle: "openai", endpoint: "", model: "", apiKey: "" };
   message.success(t("settings.ai.cleared"));
 }
 
@@ -167,11 +183,7 @@ const aiTesting = ref(false);
 
 /** 测试当前表单里的配置（不要求先保存）。 */
 async function testAi(): Promise<void> {
-  const config = {
-    endpoint: ai.value.endpoint.trim(),
-    model: ai.value.model.trim(),
-    apiKey: ai.value.apiKey.trim(),
-  };
+  const config = aiFormConfig();
   if (!config.endpoint || !config.model) {
     message.warning(t("settings.ai.required"));
     return;
@@ -1078,13 +1090,18 @@ async function resetSection(): Promise<void> {
 
         <template v-else-if="activeSection === 'ai'">
           <div class="settings-field">
+            <label>{{ t("settings.ai.style") }}</label>
+            <n-radio-group v-model:value="ai.apiStyle" class="settings-radios">
+              <n-radio v-for="option in aiStyleOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </n-radio>
+            </n-radio-group>
+            <div class="affect">{{ t("settings.ai.styleHint") }}</div>
+          </div>
+
+          <div class="settings-field">
             <label>{{ t("settings.ai.endpoint") }}</label>
-            <n-auto-complete
-              v-model:value="ai.endpoint"
-              :options="aiEndpointOptions"
-              :get-show="() => true"
-              placeholder="https://api.xiaomimimo.com/v1/chat/completions"
-            />
+            <n-input v-model:value="ai.endpoint" :placeholder="aiEndpointPlaceholder" />
             <div class="affect">{{ t("settings.ai.endpointHint") }}</div>
           </div>
 

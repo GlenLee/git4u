@@ -3,8 +3,8 @@ import type { FileDiff, StatusEntry } from "@/ipc/types";
 import { language, t } from "@/lib/i18n";
 import { loadUiSettings } from "@/stores/repo";
 
-/** 三种主流接口协议；自定义表示地址原样使用（请求体按 OpenAI 格式）。 */
-export type AiApiStyle = "openai" | "anthropic" | "gemini" | "custom";
+/** 主流接口协议；自定义表示地址原样使用（请求体按 OpenAI chat/completions 格式）。 */
+export type AiApiStyle = "openai" | "responses" | "anthropic" | "gemini" | "custom";
 
 export interface AiConfig {
   apiStyle: AiApiStyle;
@@ -15,7 +15,7 @@ export interface AiConfig {
   apiKey: string;
 }
 
-const API_STYLES: AiApiStyle[] = ["openai", "anthropic", "gemini", "custom"];
+const API_STYLES: AiApiStyle[] = ["openai", "responses", "anthropic", "gemini", "custom"];
 
 const STORAGE_KEY = "git4u.ai";
 /** 文本 diff 的文件数上限；二进制文件只发文件名，不占名额。 */
@@ -26,24 +26,30 @@ const MAX_DIFF_CHARS = 256_000;
 const MAX_FILE_DIFF_CHARS = 16_000;
 const DIFF_CONCURRENCY = 16;
 
-/** 按协议补全地址：OpenAI 补 /chat/completions，Anthropic 补 /messages，Gemini 补 models/{model}:generateContent。 */
+/** 按协议补全地址：chat/completions、responses、messages、Gemini generateContent；自定义原样。 */
 export function normalizeAiEndpoint(
   endpoint: string,
   apiStyle: AiApiStyle = "openai",
   model = "",
 ): string {
-  const url = endpoint.trim().replace(/\/+$/, "");
+  let url = endpoint.trim().replace(/\/+$/, "");
   if (!url) return "";
+  if (apiStyle === "custom") return url;
+  // 切换协议时先去掉上一协议的路径后缀，避免拼成 .../chat/completions/messages。
+  url = url
+    .replace(/\/chat\/completions$/i, "")
+    .replace(/\/responses$/i, "")
+    .replace(/\/messages$/i, "")
+    .replace(/\/models\/[^/]+:generateContent$/i, "");
   switch (apiStyle) {
-    case "custom":
-      return url;
+    case "responses":
+      return `${url}/responses`;
     case "anthropic":
-      return /\/messages$/i.test(url) ? url : `${url}/messages`;
+      return `${url}/messages`;
     case "gemini":
-      if (/:generateContent$/i.test(url)) return url;
       return model.trim() ? `${url}/models/${model.trim()}:generateContent` : url;
     default:
-      return /\/chat\/completions$/i.test(url) ? url : `${url}/chat/completions`;
+      return `${url}/chat/completions`;
   }
 }
 
@@ -130,19 +136,114 @@ export function buildDiffPayload(diffs: FileDiff[]): string {
   return [...binaries, ...texts].join("\n\n").slice(0, MAX_DIFF_CHARS);
 }
 
-/** 发送一次 chat/completions 请求，返回解析后的 JSON。错误统一转成可展示的文案。 */
-async function requestCompletion(config: AiConfig, body: Record<string, unknown>): Promise<unknown> {
+/** 按所选协议拼出请求的地址、鉴权头和请求体。 */
+export function buildAiRequest(
+  config: AiConfig,
+  system: string,
+  user: string,
+): { url: string; headers: Record<string, string>; body: Record<string, unknown> } {
+  const url = normalizeAiEndpoint(config.endpoint, config.apiStyle, config.model);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  switch (config.apiStyle) {
+    case "responses":
+      if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+      return {
+        url,
+        headers,
+        body: {
+          model: config.model,
+          instructions: system,
+          input: user,
+          max_output_tokens: 4096,
+          // Responses 默认会在服务端保存响应，diff 不上传留存更稳妥。
+          store: false,
+        },
+      };
+    case "anthropic":
+      if (config.apiKey) headers["x-api-key"] = config.apiKey;
+      headers["anthropic-version"] = "2023-06-01";
+      return {
+        url,
+        headers,
+        body: {
+          model: config.model,
+          max_tokens: 4096,
+          system,
+          messages: [{ role: "user", content: user }],
+        },
+      };
+    case "gemini":
+      if (config.apiKey) headers["x-goog-api-key"] = config.apiKey;
+      return {
+        url,
+        headers,
+        body: {
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts: [{ text: user }] }],
+          generationConfig: { maxOutputTokens: 4096 },
+        },
+      };
+    default:
+      // OpenAI 协议和自定义都用 chat/completions 的请求体。
+      if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+      return {
+        url,
+        headers,
+        body: {
+          model: config.model,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+        },
+      };
+  }
+}
+
+/** 从各协议的响应里取出正文。 */
+export function completionText(data: unknown, apiStyle: AiApiStyle): string {
+  if (apiStyle === "responses") {
+    const response = data as {
+      output_text?: unknown;
+      output?: Array<{ content?: Array<{ text?: unknown }> }>;
+    };
+    if (typeof response?.output_text === "string") return response.output_text;
+    return (response?.output ?? [])
+      .flatMap((item) => item.content ?? [])
+      .map((part) => (typeof part.text === "string" ? part.text : ""))
+      .join("");
+  }
+  if (apiStyle === "anthropic") {
+    const content = (data as { content?: Array<{ type?: string; text?: unknown }> })?.content ?? [];
+    return content.map((part) => (typeof part.text === "string" ? part.text : "")).join("");
+  }
+  if (apiStyle === "gemini") {
+    const parts =
+      (data as { candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }> })
+        ?.candidates?.[0]?.content?.parts ?? [];
+    return parts.map((part) => (typeof part.text === "string" ? part.text : "")).join("");
+  }
+  const message = (data as { choices?: Array<{ message?: { content?: unknown }; text?: unknown }> })
+    ?.choices?.[0];
+  const raw = message?.message?.content ?? message?.text;
+  return Array.isArray(raw)
+    ? raw.map((part) => (typeof (part as { text?: unknown })?.text === "string" ? (part as { text: string }).text : "")).join("")
+    : typeof raw === "string"
+      ? raw
+      : "";
+}
+
+/** 发送一次请求，返回解析后的 JSON。错误统一转成可展示的文案。 */
+async function requestCompletion(config: AiConfig, system: string, user: string): Promise<unknown> {
+  const request = buildAiRequest(config, system, user);
   let response: Response;
   try {
-    response = await fetch(normalizeAiEndpoint(config.endpoint), {
+    response = await fetch(request.url, {
       method: "POST",
       // 接口不响应时不要让按钮一直转圈；1MB 的输入比默认 60s 慢，放宽到 120s。
       signal: AbortSignal.timeout(120_000),
-      headers: {
-        "Content-Type": "application/json",
-        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
-      },
-      body: JSON.stringify(body),
+      headers: request.headers,
+      body: JSON.stringify(request.body),
     });
   } catch {
     throw new Error(t("workspace.aiNetworkError"));
@@ -174,13 +275,7 @@ function systemPrompt(): string {
 
 /** 用和生成时相同结构的请求验证接口地址、模型和 API Key 是否可用。 */
 export async function testAiConnection(config: AiConfig): Promise<void> {
-  await requestCompletion(config, {
-    model: config.model,
-    messages: [
-      { role: "system", content: systemPrompt() },
-      { role: "user", content: "ping" },
-    ],
-  });
+  await requestCompletion(config, systemPrompt(), "ping");
 }
 
 /** 根据已暂存的文件生成一条提交信息；只发送到用户配置的接口。 */
@@ -199,22 +294,11 @@ export async function generateCommitMessage(
 
   const system = systemPrompt();
 
-  const data = await requestCompletion(config, {
-    model: config.model,
-    messages: [
-      { role: "system", content: system },
-      { role: "user", content: `Files:\n${files}\n\nDiff:\n${diffText}` },
-    ],
-  });
-  const message = (data as { choices?: Array<{ message?: { content?: unknown }; text?: unknown }> })
-    ?.choices?.[0];
-  const raw = message?.message?.content ?? message?.text;
-  const text = Array.isArray(raw)
-    ? raw.map((part) => (part as { text?: unknown })?.text ?? "").join("")
-    : typeof raw === "string"
-      ? raw
-      : "";
-  const cleaned = text.replace(/^```[a-z]*\n?/i, "").replace(/```$/, "").trim();
+  const data = await requestCompletion(config, system, `Files:\n${files}\n\nDiff:\n${diffText}`);
+  const cleaned = completionText(data, config.apiStyle)
+    .replace(/^```[a-z]*\n?/i, "")
+    .replace(/```$/, "")
+    .trim();
   if (!cleaned) throw new Error(t("workspace.aiEmpty"));
   return cleaned;
 }

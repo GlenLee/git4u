@@ -699,9 +699,17 @@ const zh = {
 
   "settings.ai.note":
     "点击提交栏的 AI 按钮时，才会把已暂存的 diff 发送到你配置的接口；不点击不发送。",
-  "settings.ai.endpoint": "接口地址（OpenAI 兼容 chat/completions）",
+  "settings.ai.style": "接口类型",
+  "settings.ai.styleHint":
+    "按厂商协议选择；自定义表示地址原样使用，请求体仍按 OpenAI 格式。",
+  "settings.ai.style.openai": "OpenAI 兼容",
+  "settings.ai.style.responses": "OpenAI Responses",
+  "settings.ai.style.anthropic": "Anthropic",
+  "settings.ai.style.gemini": "Google Gemini",
+  "settings.ai.style.custom": "自定义",
+  "settings.ai.endpoint": "接口地址",
   "settings.ai.endpointHint":
-    "填完整地址或只填到 /v1 都可以，会自动补成 .../chat/completions；也可以从下拉里选常见接口。",
+    "填完整地址或只填到 /v1 即可，会按所选类型自动补全；自定义则原样使用。",
   "settings.ai.model": "模型",
   "settings.ai.modelPlaceholder": "gpt-4o-mini",
   "settings.ai.apiKey": "API Key（本地接口可留空）",
@@ -1437,9 +1445,17 @@ const en: Messages = {
 
   "settings.ai.note":
     "The staged diff is sent to your endpoint only when you click the AI button in the commit panel. Nothing is sent otherwise.",
-  "settings.ai.endpoint": "Endpoint (OpenAI-compatible chat/completions)",
+  "settings.ai.style": "API style",
+  "settings.ai.styleHint":
+    "Pick the provider protocol. Custom uses the URL verbatim with an OpenAI-shaped request body.",
+  "settings.ai.style.openai": "OpenAI-compatible",
+  "settings.ai.style.responses": "OpenAI Responses",
+  "settings.ai.style.anthropic": "Anthropic",
+  "settings.ai.style.gemini": "Google Gemini",
+  "settings.ai.style.custom": "Custom",
+  "settings.ai.endpoint": "Endpoint",
   "settings.ai.endpointHint":
-    "Use the full URL or stop at /v1 — .../chat/completions is appended automatically. Pick a common provider from the list or type your own.",
+    "Use the full URL or stop at /v1 — it is completed according to the selected style. Custom uses the URL verbatim.",
   "settings.ai.model": "Model",
   "settings.ai.modelPlaceholder": "gpt-4o-mini",
   "settings.ai.apiKey": "API key (optional for local endpoints)",

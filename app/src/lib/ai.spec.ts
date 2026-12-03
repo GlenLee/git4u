@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildDiffPayload, normalizeAiEndpoint } from "./ai";
+import { buildAiRequest, buildDiffPayload, completionText, normalizeAiEndpoint } from "./ai";
+import type { AiConfig } from "./ai";
 import type { FileDiff } from "@/ipc/types";
 
 function diff(path: string, options: { binary?: boolean; content?: string } = {}): FileDiff {
@@ -31,6 +32,45 @@ describe("normalizeAiEndpoint", () => {
     );
   });
 
+  it("OpenAI Responses 补全 responses", () => {
+    expect(normalizeAiEndpoint("https://api.openai.com/v1", "responses")).toBe(
+      "https://api.openai.com/v1/responses",
+    );
+    expect(
+      normalizeAiEndpoint("https://api.openai.com/v1/chat/completions", "responses"),
+    ).toBe("https://api.openai.com/v1/responses");
+  });
+
+  it("Anthropic 补全 messages", () => {
+    expect(normalizeAiEndpoint("https://api.anthropic.com/v1", "anthropic")).toBe(
+      "https://api.anthropic.com/v1/messages",
+    );
+  });
+
+  it("Gemini 用模型名补全 generateContent", () => {
+    expect(
+      normalizeAiEndpoint(
+        "https://generativelanguage.googleapis.com/v1beta",
+        "gemini",
+        "gemini-2.0-flash",
+      ),
+    ).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+    );
+  });
+
+  it("切换协议时会替换旧路径后缀", () => {
+    expect(normalizeAiEndpoint("https://api.anthropic.com/v1/chat/completions", "anthropic")).toBe(
+      "https://api.anthropic.com/v1/messages",
+    );
+  });
+
+  it("自定义原样使用地址", () => {
+    expect(normalizeAiEndpoint("https://example.com/custom", "custom")).toBe(
+      "https://example.com/custom",
+    );
+  });
+
   it("已经是完整地址就保持不变", () => {
     expect(normalizeAiEndpoint(" https://api.openai.com/v1/chat/completions ")).toBe(
       "https://api.openai.com/v1/chat/completions",
@@ -39,6 +79,84 @@ describe("normalizeAiEndpoint", () => {
 
   it("空地址保持为空", () => {
     expect(normalizeAiEndpoint("  ")).toBe("");
+  });
+});
+
+describe("buildAiRequest", () => {
+  const base: AiConfig = {
+    apiStyle: "openai",
+    endpoint: "https://api.example.com/v1",
+    model: "m",
+    apiKey: "k",
+  };
+
+  it("OpenAI 用 Bearer 和 system 消息", () => {
+    const request = buildAiRequest(base, "sys", "user");
+    expect(request.url).toBe("https://api.example.com/v1/chat/completions");
+    expect(request.headers.Authorization).toBe("Bearer k");
+    expect((request.body as { messages: Array<{ role: string }> }).messages[0].role).toBe("system");
+  });
+
+  it("OpenAI Responses 用 instructions 和 input", () => {
+    const request = buildAiRequest(
+      { ...base, apiStyle: "responses", endpoint: "https://api.openai.com/v1" },
+      "sys",
+      "user",
+    );
+    expect(request.url).toBe("https://api.openai.com/v1/responses");
+    expect(request.headers.Authorization).toBe("Bearer k");
+    expect(request.body.instructions).toBe("sys");
+    expect(request.body.input).toBe("user");
+  });
+
+  it("Anthropic 用 x-api-key，system 放在顶层", () => {
+    const request = buildAiRequest(
+      { ...base, apiStyle: "anthropic", endpoint: "https://api.anthropic.com/v1" },
+      "sys",
+      "user",
+    );
+    expect(request.headers["x-api-key"]).toBe("k");
+    expect(request.body.system).toBe("sys");
+    expect(
+      (request.body as { messages: Array<{ content: string }> }).messages[0].content,
+    ).toBe("user");
+  });
+
+  it("Gemini 用 contents 和 systemInstruction", () => {
+    const request = buildAiRequest(
+      {
+        ...base,
+        apiStyle: "gemini",
+        endpoint: "https://generativelanguage.googleapis.com/v1beta",
+      },
+      "sys",
+      "user",
+    );
+    expect(request.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent",
+    );
+    expect(request.headers["x-goog-api-key"]).toBe("k");
+    expect(
+      (request.body as { systemInstruction: { parts: Array<{ text: string }> } })
+        .systemInstruction.parts[0].text,
+    ).toBe("sys");
+  });
+});
+
+describe("completionText", () => {
+  it("解析各协议的响应", () => {
+    expect(completionText({ choices: [{ message: { content: "a" } }] }, "openai")).toBe("a");
+    expect(completionText({ content: [{ type: "text", text: "b" }] }, "anthropic")).toBe("b");
+    expect(
+      completionText({ candidates: [{ content: { parts: [{ text: "c" }] } }] }, "gemini"),
+    ).toBe("c");
+    expect(
+      completionText(
+        { output: [{ content: [{ type: "output_text", text: "d" }] }] },
+        "responses",
+      ),
+    ).toBe("d");
+    expect(completionText({ output_text: "e" }, "responses")).toBe("e");
   });
 });
 
