@@ -132,6 +132,16 @@ pub async fn repo_file_preview(
 }
 
 #[tauri::command]
+pub async fn repo_file_image(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    path: String,
+) -> Result<Option<String>, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.file_image(&repo_id, &path)).await
+}
+
+#[tauri::command]
 pub async fn repo_large_files(
     state: State<'_, ServerState>,
     repo_id: String,

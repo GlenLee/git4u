@@ -414,6 +414,11 @@ export const mockBackend = {
       content,
     };
   },
+  async fileImage(repoId: string, path: string): Promise<string | null> {
+    void repoId;
+    void path;
+    return null;
+  },
   async largeFiles(repoId: string, limit: number): Promise<LargeFile[]> {
     void repoId;
     return entries

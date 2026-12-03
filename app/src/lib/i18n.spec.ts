@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { GITIGNORE_TEMPLATES } from "./gitignoreTemplates";
-import { language, messageKeys, missingKeys, setLanguage, t, type MessageKey } from "./i18n";
+import {
+  commitTypeLabel,
+  language,
+  messageKeys,
+  missingKeys,
+  setLanguage,
+  t,
+  type MessageKey,
+} from "./i18n";
 
 afterEach(() => setLanguage("zh"));
 
@@ -24,5 +32,13 @@ describe("i18n", () => {
     for (const template of GITIGNORE_TEMPLATES) {
       expect(t(template.hint as MessageKey)).not.toBe(template.hint);
     }
+  });
+
+  it("labels default commit types and falls back to custom names", () => {
+    expect(commitTypeLabel("feat")).toBe("新增功能");
+    expect(commitTypeLabel("docs")).toBe("文档修改");
+    setLanguage("en");
+    expect(commitTypeLabel("feat")).toBe("New feature");
+    expect(commitTypeLabel("custom")).toBe("custom");
   });
 });

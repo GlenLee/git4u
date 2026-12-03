@@ -974,6 +974,28 @@ impl RepoService {
         })
     }
 
+    /// 差异预览：把工作区图片读成 data URL；非图片或过大时返回 None。
+    pub fn file_image(&self, id: &str, path: &str) -> Result<Option<String>, G4uError> {
+        let Some(mime) = image_mime(path) else {
+            return Ok(None);
+        };
+        let session = self.session(id)?;
+        let resolved = resolve_worktree_file(&session.git.workdir, path)?;
+        const LIMIT: u64 = 10 * 1024 * 1024;
+        let size = fs::metadata(&resolved)
+            .map_err(|err| {
+                G4uError::new(ErrorKind::CommandFailed, format!("无法读取文件信息: {err}"))
+            })?
+            .len();
+        if size > LIMIT {
+            return Ok(None);
+        }
+        let bytes = fs::read(&resolved).map_err(|err| {
+            G4uError::new(ErrorKind::CommandFailed, format!("无法读取文件: {err}"))
+        })?;
+        Ok(Some(format!("data:{mime};base64,{}", base64(&bytes))))
+    }
+
     /// 工具页：按大小降序返回工作区文件，最多 `limit` 条。
     pub fn large_files(&self, id: &str, limit: usize) -> Result<Vec<LargeFile>, G4uError> {
         let session = self.session(id)?;
@@ -1404,6 +1426,43 @@ fn safe_relative_path(relative: &str) -> Result<&str, G4uError> {
     Ok(relative)
 }
 
+fn image_mime(path: &str) -> Option<&'static str> {
+    let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" | "apng" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
+        out.push(TABLE[(n >> 18) as usize & 63] as char);
+        out.push(TABLE[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 fn resolve_worktree_file(workdir: &Path, relative: &str) -> Result<PathBuf, G4uError> {
     let relative = safe_relative_path(relative)?;
     let base = fs::canonicalize(workdir)
@@ -1614,6 +1673,7 @@ mod tests {
         fs::write(repo_dir.join("src/a.txt"), "hello\n").unwrap();
         fs::write(repo_dir.join("big.bin"), vec![b'x'; 4096]).unwrap();
         fs::write(repo_dir.join("binary.bin"), [0u8, 1, 2, 3]).unwrap();
+        fs::write(repo_dir.join("pic.png"), [0x89, b'P', b'N', b'G']).unwrap();
         git(&repo_dir, &["add", "."]);
         git(&repo_dir, &["commit", "-q", "-m", "init"]);
 
@@ -1632,6 +1692,12 @@ mod tests {
         let binary = service.file_preview(&id, "binary.bin").unwrap();
         assert!(binary.binary);
         assert!(binary.content.is_empty());
+
+        assert_eq!(
+            service.file_image(&id, "pic.png").unwrap().as_deref(),
+            Some("data:image/png;base64,iVBORw==")
+        );
+        assert_eq!(service.file_image(&id, "binary.bin").unwrap(), None);
 
         assert!(service.file_preview(&id, "../outside.txt").is_err());
         assert!(service.file_preview(&id, "/etc/passwd").is_err());

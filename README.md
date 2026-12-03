@@ -66,7 +66,7 @@ pnpm --dir app tauri build --debug --no-bundle
 - 同步：Fetch / Pull / Push；Pull 策略（merge / rebase / ff-only）、保护分支、推送前审计、疑似密钥扫描
 - 网络代理：统一代理列表（http / https / socks5）、全局默认与仓库级直连 / 指定代理
 - 账户与凭证：地址级匹配、账号密码 / Access Token、OS Keychain 存储、单次 askpass 注入、只读验证
-- 设置：独立设置窗口（顶栏「设置」或 Ctrl+,），分区顺序为 外观与语言 / 账户与凭证 / 代理 / 仓库默认行为 / 快捷键 / Git 配置 / 外部工具 / AI / 高级 / 工作区 / 关于；语言与主题放在第一项，乱码时也能直接切换；全局与仓库级设置持久化到 `settings.json`
+- 设置：独立设置窗口（顶栏「设置」或 Ctrl+,），分区顺序为 外观与语言 / 账户与凭证 / 代理 / 仓库默认行为 / 快捷键 / AI / 自动化 / 工作区 / 关于；语言与主题放在第一项，乱码时也能直接切换；全局与仓库级设置持久化到 `settings.json`
 - 错误：`G4uError { kind, human, causeChain, suggestions, cliEquivalent }` 全链路结构化
 - 安全网（P0 部分）：commit / amend 写入 `journal.jsonl`（pre/post oid、op、备份引用）；Amend 前自动创建 `refs/git4u/backup/*`；提交后 toast 可撤销（soft reset，验 HEAD、暂存区保留、undo 前再备份）；历史已排除备份引用
 - 问题处理：统一问题抽屉（状态栏 🛟 / toast「查看处理」/ 中间态横幅进入），展示结构化错误、技术细节与等价命令；`repo.refresh` / `repo.pick` / `app.retry` 建议可直接执行；中间态给出继续 / 中止 / 进度命令；认证失败可直达对应凭证的编辑框并标记「需更新」（401/403 细分与完整向导待补）

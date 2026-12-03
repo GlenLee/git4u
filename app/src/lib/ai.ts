@@ -1,6 +1,7 @@
-import { api } from "@/ipc";
+import { api, notifyAiConfigChanged } from "@/ipc";
 import type { FileDiff, StatusEntry } from "@/ipc/types";
 import { language, t } from "@/lib/i18n";
+import { loadUiSettings } from "@/stores/repo";
 
 export interface AiConfig {
   /** OpenAI 兼容的完整接口地址，例如 https://api.openai.com/v1/chat/completions。 */
@@ -11,19 +12,27 @@ export interface AiConfig {
 }
 
 const STORAGE_KEY = "git4u.ai";
-const MAX_DIFF_CHARS = 16000;
-const MAX_FILES = 20;
+/** 文本 diff 的文件数上限；二进制文件只发文件名，不占名额。 */
+const MAX_FILES = 200;
+/** 单次发送的 diff 总字符上限，256K 对 128K 上下文的模型也够用。 */
+const MAX_DIFF_CHARS = 256_000;
+/** 单个文件的 diff 上限，避免一个生成的锁文件挤掉其他所有文件。 */
+const MAX_FILE_DIFF_CHARS = 16_000;
+const DIFF_CONCURRENCY = 16;
+
+function normalizeAiConfig(value: Partial<AiConfig>): AiConfig {
+  return {
+    endpoint: String(value.endpoint ?? "").trim(),
+    model: String(value.model ?? "").trim(),
+    apiKey: String(value.apiKey ?? "").trim(),
+  };
+}
 
 export function loadAiConfig(): AiConfig | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<AiConfig>;
-    const config = {
-      endpoint: String(parsed.endpoint ?? "").trim(),
-      model: String(parsed.model ?? "").trim(),
-      apiKey: String(parsed.apiKey ?? "").trim(),
-    };
+    const config = normalizeAiConfig(JSON.parse(raw) as Partial<AiConfig>);
     return config.endpoint && config.model ? config : null;
   } catch {
     return null;
@@ -32,10 +41,35 @@ export function loadAiConfig(): AiConfig | null {
 
 export function saveAiConfig(config: AiConfig): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  // 主窗口用它自己的 localStorage 读配置，跨窗口写入不一定立刻可见。
+  void notifyAiConfigChanged(config);
 }
 
 export function clearAiConfig(): void {
   localStorage.removeItem(STORAGE_KEY);
+  void notifyAiConfigChanged(null);
+}
+
+/** 收到设置窗口的配置后在自己窗口落盘，之后 loadAiConfig() 才读得到。 */
+export function applyAiConfig(value: unknown): void {
+  if (value && typeof value === "object") {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizeAiConfig(value as Partial<AiConfig>)));
+  } else {
+    localStorage.removeItem(STORAGE_KEY);
+  }
+}
+
+/** 每个文件一次 git diff，分批并发，避免几百个进程同时起。 */
+async function mapChunks<T, R>(
+  items: T[],
+  size: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let index = 0; index < items.length; index += size) {
+    results.push(...(await Promise.all(items.slice(index, index + size).map(fn))));
+  }
+  return results;
 }
 
 export function formatFileDiff(diff: FileDiff): string {
@@ -50,44 +84,32 @@ export function formatFileDiff(diff: FileDiff): string {
   return [`--- ${diff.path}`, ...lines].join("\n");
 }
 
-/** 根据已暂存的文件生成一条提交信息；只发送到用户配置的接口。 */
-export async function generateCommitMessage(
-  repoId: string,
-  entries: StatusEntry[],
-): Promise<string> {
-  const config = loadAiConfig();
-  if (!config) throw new Error(t("workspace.aiNotConfigured"));
+/**
+ * 拼出发给模型的 diff：二进制只留文件名、排在最前且不占文件名额，
+ * 保证它们不会被后面的总量截断掉。
+ */
+export function buildDiffPayload(diffs: FileDiff[]): string {
+  const binaries = diffs.filter((diff) => diff.binary).map(formatFileDiff);
+  const texts = diffs
+    .filter((diff) => !diff.binary)
+    .slice(0, MAX_FILES)
+    .map((diff) => formatFileDiff(diff).slice(0, MAX_FILE_DIFF_CHARS));
+  return [...binaries, ...texts].join("\n\n").slice(0, MAX_DIFF_CHARS);
+}
 
-  const diffs = await Promise.all(
-    entries.slice(0, MAX_FILES).map((entry) => api.diff(repoId, entry.path, true)),
-  );
-  const files = entries.map((entry) => entry.path).join("\n");
-  const diffText = diffs
-    .map(formatFileDiff)
-    .join("\n\n")
-    .slice(0, MAX_DIFF_CHARS);
-
-  const system =
-    language.value === "zh"
-      ? "你是 Git 提交信息助手。根据已暂存的代码 diff 生成一条简洁的 Conventional Commits 提交信息。只输出提交信息本身，不要解释，不要代码块。使用简体中文。"
-      : "You write concise Conventional Commits messages from staged diffs. Output only the commit message, no explanation, no code fences. Use English.";
-
+/** 发送一次 chat/completions 请求，返回解析后的 JSON。错误统一转成可展示的文案。 */
+async function requestCompletion(config: AiConfig, body: Record<string, unknown>): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(config.endpoint, {
       method: "POST",
+      // 接口不响应时不要让按钮一直转圈；1MB 的输入比默认 60s 慢，放宽到 120s。
+      signal: AbortSignal.timeout(120_000),
       headers: {
         "Content-Type": "application/json",
         ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
       },
-      body: JSON.stringify({
-        model: config.model,
-        temperature: 0.2,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: `Files:\n${files}\n\nDiff:\n${diffText}` },
-        ],
-      }),
+      body: JSON.stringify(body),
     });
   } catch {
     throw new Error(t("workspace.aiNetworkError"));
@@ -98,12 +120,59 @@ export async function generateCommitMessage(
     throw new Error(t("workspace.aiHttpError", { status: response.status, detail }));
   }
 
-  let data: unknown;
   try {
-    data = await response.json();
+    return await response.json();
   } catch {
     throw new Error(t("workspace.aiEmpty"));
   }
+}
+
+/** 内置提示词；设置里留空时用它。 */
+export function defaultSystemPrompt(): string {
+  return language.value === "zh"
+    ? "根据已暂存的 diff 写提交信息：同类型改动合并为一行，每行以类型前缀开头（如 feat:、fix:、docs:），简短说清即可。只输出提交信息，不要解释和代码块，使用简体中文。"
+    : "Write a commit message from the staged diff: merge changes of the same type into one line, start each line with its type prefix (e.g. feat:, fix:, docs:), and keep it short. Output only the message, no explanation or code fences. Use English.";
+}
+
+/** 设置 → 自动化 里改过的提示词优先，留空用内置的。 */
+function systemPrompt(): string {
+  return loadUiSettings().aiPrompt.trim() || defaultSystemPrompt();
+}
+
+/** 用和生成时相同结构的请求验证接口地址、模型和 API Key 是否可用。 */
+export async function testAiConnection(config: AiConfig): Promise<void> {
+  await requestCompletion(config, {
+    model: config.model,
+    messages: [
+      { role: "system", content: systemPrompt() },
+      { role: "user", content: "ping" },
+    ],
+  });
+}
+
+/** 根据已暂存的文件生成一条提交信息；只发送到用户配置的接口。 */
+export async function generateCommitMessage(
+  repoId: string,
+  entries: StatusEntry[],
+): Promise<string> {
+  const config = loadAiConfig();
+  if (!config) throw new Error(t("workspace.aiNotConfigured"));
+
+  const diffs = await mapChunks(entries, DIFF_CONCURRENCY, (entry) =>
+    api.diff(repoId, entry.path, true),
+  );
+  const files = entries.map((entry) => entry.path).join("\n");
+  const diffText = buildDiffPayload(diffs);
+
+  const system = systemPrompt();
+
+  const data = await requestCompletion(config, {
+    model: config.model,
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: `Files:\n${files}\n\nDiff:\n${diffText}` },
+    ],
+  });
   const message = (data as { choices?: Array<{ message?: { content?: unknown }; text?: unknown }> })
     ?.choices?.[0];
   const raw = message?.message?.content ?? message?.text;

@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { NButton, NCheckbox, NInput, useMessage } from "naive-ui";
+import { NButton, NCheckbox, NInput, NPopconfirm, useMessage } from "naive-ui";
 import DiffViewer from "@/components/DiffViewer.vue";
 import GitignoreModal from "@/components/GitignoreModal.vue";
 import { api } from "@/ipc";
 import type { FileDiff, StatusEntry } from "@/ipc/types";
 import { generateCommitMessage, loadAiConfig } from "@/lib/ai";
+import {
+  applyMatchingCommitPrefix,
+  withCommitPrefix,
+  type CommitType,
+} from "@/lib/commitFormat";
 import { buildFileTree, flattenTree, pathsUnderDirectory, type TreeDirNode } from "@/lib/fileTree";
-import { t } from "@/lib/i18n";
+import { commitTypeLabel, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { useRepoStore, useUiStore } from "@/stores/repo";
 
@@ -28,6 +33,21 @@ const mode = computed({
 const runHooks = ref(true);
 const commitMessage = ref("");
 const aiBusy = ref(false);
+const commitTypes = computed(() =>
+  ui.settings.commitTypes.filter((item) => item.prefix.trim()),
+);
+
+function typeLabel(item: CommitType): string {
+  return item.label?.trim() || commitTypeLabel(item.name);
+}
+
+function applyPrefix(item: CommitType): void {
+  commitMessage.value = withCommitPrefix(
+    commitMessage.value,
+    item,
+    ui.settings.commitTypes,
+  );
+}
 
 const ignoreOpen = ref(false);
 
@@ -312,14 +332,23 @@ async function undoCommit(oid: string): Promise<void> {
 }
 
 async function fillWithAi(): Promise<void> {
-  if (aiBusy.value || !store.stagedCount || !store.activeId) return;
+  if (aiBusy.value || !store.activeId) return;
+  // 按钮不再因为没暂存而禁用，点一下要说清楚为什么没反应。
+  if (!store.stagedCount) {
+    message.warning(t("workspace.aiNeedStaged"), { duration: 6000 });
+    return;
+  }
   if (!loadAiConfig()) {
     message.warning(t("workspace.aiNotConfigured"), { duration: 6000 });
     return;
   }
   aiBusy.value = true;
+  const progress = message.loading(t("workspace.aiGenerating"), { duration: 0 });
   try {
-    commitMessage.value = await generateCommitMessage(store.activeId, store.stagedEntries);
+    commitMessage.value = applyMatchingCommitPrefix(
+      await generateCommitMessage(store.activeId, store.stagedEntries),
+      ui.settings.commitTypes,
+    );
     message.success(t("workspace.aiFilled"));
   } catch (error) {
     report({
@@ -330,6 +359,7 @@ async function fillWithAi(): Promise<void> {
       cliEquivalent: null,
     });
   } finally {
+    progress.destroy();
     aiBusy.value = false;
   }
 }
@@ -416,7 +446,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
         </div>
 
         <div class="filelist">
-          <template v-for="group in groups" :key="group.key">
+          <div v-for="group in groups" :key="group.key" class="fgroup-block">
             <div class="fgroup">
               ▾ {{ group.title }} ({{ group.entries.length }})
               <span class="faint small">{{ group.hint }}</span>
@@ -501,7 +531,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
             <div v-if="!group.entries.length" class="faint small" style="padding: 5px 10px">
               {{ group.key === "conflicts" ? t("workspace.noConflicts") : t("workspace.noFiles") }}
             </div>
-          </template>
+          </div>
         </div>
 
         <div class="filepane-foot">
@@ -541,7 +571,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
           <div v-if="!store.status?.entries.length" class="diff-empty">
             {{ t("workspace.clean") }}
           </div>
-          <DiffViewer v-else :diff="diff" :loading="diffLoading" :mode="mode" />
+          <DiffViewer v-else :repo-id="store.activeId" :diff="diff" :loading="diffLoading" :mode="mode" />
           <div v-if="selection" class="note mt12">
             {{ t("workspace.uncertain") }}
           </div>
@@ -551,7 +581,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
       <transition name="commit-slide">
         <aside v-if="store.commitOpen" class="commitpane">
         <div class="panehead">
-          <b>{{ t("workspace.commit") }}</b>
+          <b>Commit</b>
           <span class="badge" :class="store.stagedCount ? 'b-green' : 'plain'">
             {{ t("workspace.willCommit", { n: store.stagedCount }) }}
           </span>
@@ -590,7 +620,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
                 size="tiny"
                 quaternary
                 :loading="aiBusy"
-                :disabled="!store.stagedCount || aiBusy"
+                :disabled="aiBusy"
                 @click="fillWithAi"
               >
                 ✨ {{ t("workspace.aiFill") }}
@@ -602,6 +632,19 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
               :rows="5"
               :placeholder="t('workspace.messagePlaceholder')"
             />
+            <div v-if="commitTypes.length" class="commit-prefixes">
+              <button
+                v-for="item in commitTypes"
+                :key="`${item.name}-${item.prefix}`"
+                type="button"
+                class="commit-prefix"
+                :title="item.name"
+                @click="applyPrefix(item)"
+              >
+                <span>{{ item.prefix }}</span>
+                <span v-if="typeLabel(item)">{{ typeLabel(item) }}</span>
+              </button>
+            </div>
             <div class="faint small mt8">{{ t("workspace.draftNote") }}</div>
           </div>
 
@@ -652,7 +695,16 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
           <div v-if="commitBlockReason" class="faint small" style="text-align: center">
             {{ commitBlockReason }}
           </div>
-          <n-button block :disabled="!canAmend" @click="doCommit(true)">{{ t("workspace.amend") }}</n-button>
+          <n-popconfirm
+            :positive-text="t('workspace.amendAnyway')"
+            :negative-text="t('common.cancel')"
+            @positive-click="doCommit(true)"
+          >
+            <template #trigger>
+              <n-button block :disabled="!canAmend">{{ t("workspace.amend") }}</n-button>
+            </template>
+            <div class="amend-warn">{{ t("workspace.amendWarn") }}</div>
+          </n-popconfirm>
           <div class="faint small" style="text-align: center">
             {{ t("workspace.commitFootNote") }}
           </div>

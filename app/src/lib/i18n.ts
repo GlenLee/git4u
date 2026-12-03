@@ -209,7 +209,6 @@ const zh = {
   "workspace.clean": "工作区干净，没有可提交的改动。",
   "workspace.uncertain":
     "不确定？先逐处检查；不想提交的改动可以在左侧取消暂存。",
-  "workspace.commit": "提交",
   "workspace.willCommit": "将提交 {n} 个文件",
   "workspace.commitTotals":
     "{additions} 行新增 · {deletions} 行删除。{unstaged} 个未暂存文件不会进入本次提交。",
@@ -220,6 +219,8 @@ const zh = {
   "workspace.aiFill": "AI 填写",
   "workspace.aiFilled": "已用 AI 生成提交信息",
   "workspace.aiNotConfigured": "还没有配置 AI 接口，请先在 设置 → AI 中填写接口和模型。",
+  "workspace.aiNeedStaged": "请先暂存要提交的改动，AI 才知道该写什么。",
+  "workspace.aiGenerating": "AI 正在生成提交信息…",
   "workspace.aiFailed": "AI 生成提交信息失败",
   "workspace.aiNetworkError": "无法连接 AI 接口，请检查地址、网络或接口的跨域设置。",
   "workspace.aiHttpError": "AI 接口返回 {status}：{detail}",
@@ -235,6 +236,9 @@ const zh = {
     "Git 会把「已暂存」的文件保存成一次提交并写入 {branch}。提交后不会自动推送。",
   "workspace.commitButton": "✓ 提交 {n} 个文件",
   "workspace.amend": "Amend 上次提交",
+  "workspace.amendWarn":
+    "Amend 会重写上一次提交（hash 会变）。旧提交会自动备份到 refs/git4u/backup/*，可在 工具 → 备份引用 创建恢复分支；提交后 10 秒内也可点「撤销」。如果这条提交已经推送，普通 Push 会被拒绝，建议先撤销 Amend。",
+  "workspace.amendAnyway": "仍要 Amend",
   "workspace.commitFootNote": "提交后不自动推送 · Ctrl+Enter 提交",
   "workspace.blockStageFirst": "先暂存要提交的改动",
   "workspace.blockWriteMessage": "写一句提交信息",
@@ -314,9 +318,10 @@ const zh = {
   "tools.largeEmpty": "没有扫描到大文件。",
   "tools.backupsEmpty": "还没有备份引用。",
   "tools.cleanupExpired": "清理过期备份",
-  "tools.cleanupConfirm": "清理超过保留期的备份引用？不会影响提交与工作区。",
+  "tools.cleanupConfirm":
+    "清理超过保留期的备份引用？删除后无法恢复，请先确认列表里没有需要保留的恢复点。不会影响提交与工作区。",
   "tools.cleanupNote":
-    "只删除超过保留期的备份引用，不影响提交与工作区；对象库的 gc / prune 尚未开放。",
+    "只删除超过保留期的备份引用，不影响提交与工作区；删除后无法找回，建议先创建恢复分支。对象库的 gc / prune 尚未开放。",
   "tools.check": "检查",
   "tools.ignorePlaceholder": "路径，如 src/app.ts 或 node_modules/",
   "tools.ignoreSource": "规则来源",
@@ -414,6 +419,13 @@ const zh = {
   "branches.tagsGroup": "▾ 标签 ({n})",
   "branches.checkoutTooltip": "检出此分支",
   "branches.checkout": "检出",
+  "branches.checkoutWarnTitle": "切换分支前确认",
+  "branches.checkoutWarn":
+    "当前工作区还有 {n} 个未提交改动。Git 会尽量把这些改动带到目标分支；如果目标分支会覆盖它们，Git 会拒绝切换，不会静默丢代码。",
+  "branches.checkoutWarnSolution":
+    "安全做法：先提交这些改动，或手动备份；如果 Git 拒绝切换，先处理冲突文件再重试。",
+  "branches.checkoutAnyway": "仍要切换",
+  "branches.createDirtyWarn": "当前有未提交改动，创建并检出会把这些改动带到新分支。",
   "branches.checkedOut": "已检出 {name}",
   "branches.created": "已创建分支 {name}",
   "branches.detail": "分支详情",
@@ -466,14 +478,12 @@ const zh = {
   "settings.sec.appearanceHint": "主题 / 语言",
   "settings.sec.shortcuts": "快捷键",
   "settings.sec.shortcutsHint": "查看与改键",
-  "settings.sec.gitconfig": "Git 配置",
-  "settings.sec.gitconfigHint": "读写 .gitconfig",
-  "settings.sec.external": "外部工具",
-  "settings.sec.externalHint": "Diff / Merge / Editor",
   "settings.sec.ai": "AI",
   "settings.sec.aiHint": "默认关闭 · 隐私优先",
+  "settings.sec.automation": "自动化",
+  "settings.sec.automationHint": "提交前缀 / 自动处理",
   "settings.sec.workspace": "工作区",
-  "settings.sec.workspaceHint": "文件列表 / Diff / 刷新",
+  "settings.sec.workspaceHint": "文件列表 / Diff / 刷新 / 默认目录",
   "settings.sec.about": "关于",
   "settings.sec.aboutHint": "版本与运行环境",
 
@@ -516,6 +526,30 @@ const zh = {
     "从 URL 导入仓库时默认放在这里；每次导入仍会显示最终路径，需你点「确认导入」。",
   "settings.workspace.pickDir": "选择目录",
   "settings.workspace.resetDone": "已恢复工作区默认",
+
+  "settings.automation.commitFormat": "提交信息前缀",
+  "settings.automation.commitFormatHint":
+    "名称为提交面板上的展示文案；点一下即可套用，AI 填写时也会按类型自动套用。",
+  "settings.automation.commitTypeName": "类型",
+  "settings.automation.commitTypePrefix": "前缀",
+  "settings.automation.commitTypeAdd": "＋ 新增类型",
+  "settings.automation.commitFormatAffect":
+    "套用时会替换首行已有的自定义前缀或 `feat:` 这类类型前缀；不会校验提交信息格式。",
+  "settings.automation.commitTypeLabel": "名称（可选）",
+  "settings.automation.resetDone": "已恢复自动化默认",
+
+  "commitType.feat": "新增功能",
+  "commitType.fix": "修复 bug",
+  "commitType.refa": "代码重构",
+  "commitType.doc": "文档修改",
+  "commitType.sty": "格式调整",
+  "commitType.test": "测试代码",
+  "commitType.perf": "性能优化",
+  "commitType.build": "构建打包",
+  "commitType.release": "版本发布",
+  "settings.automation.aiPrompt": "AI 提交信息提示词",
+  "settings.automation.aiPromptHint":
+    "这段文字会作为 system 消息发给 AI，可直接修改；清空后恢复内置默认。",
 
   "settings.repo.scope": "作用范围",
   "settings.repo.scopeGlobal": "全局",
@@ -635,13 +669,6 @@ const zh = {
   "settings.shortcuts.commit": "提交（工作区）",
   "settings.shortcuts.note": "当前只展示最常用的两个快捷键。",
 
-  "settings.gitconfig.title": "Git 配置",
-  "settings.gitconfig.note":
-    "该分区用于读写真实 `.gitconfig`，与 Git4U 自有设置分开。此功能尚未开放。",
-
-  "settings.external.title": "外部工具",
-  "settings.external.note": "配置 Diff / Merge / Editor 工具路径与参数。此功能尚未开放。",
-
   "settings.ai.note":
     "点击提交栏的 AI 按钮时，才会把已暂存的 diff 发送到你配置的接口；不点击不发送。",
   "settings.ai.endpoint": "接口地址（OpenAI 兼容 chat/completions）",
@@ -653,6 +680,8 @@ const zh = {
   "settings.ai.apiKeyPlaceholder": "sk-...",
   "settings.ai.storage": "保存在本机；只会发送到你填写的接口。",
   "settings.ai.required": "接口地址和模型不能为空",
+  "settings.ai.test": "测试连通性",
+  "settings.ai.testOk": "AI 接口连接正常",
   "settings.ai.saved": "AI 接口已保存",
   "settings.ai.cleared": "已清除 AI 接口配置",
   "settings.ai.clear": "清除配置",
@@ -871,7 +900,6 @@ const en: Messages = {
   "workspace.clean": "Working tree is clean, nothing to commit.",
   "workspace.uncertain":
     "Not sure? Review it; unstage anything you do not want to commit.",
-  "workspace.commit": "Commit",
   "workspace.willCommit": { one: "{n} file will be committed", other: "{n} files will be committed" },
   "workspace.commitTotals":
     "{additions} lines added · {deletions} removed. {unstaged} unstaged files stay out of this commit.",
@@ -882,6 +910,8 @@ const en: Messages = {
   "workspace.aiFill": "AI fill",
   "workspace.aiFilled": "Commit message filled by AI",
   "workspace.aiNotConfigured": "No AI endpoint configured. Set it up in Settings → AI first.",
+  "workspace.aiNeedStaged": "Stage the changes you want to commit first so the AI knows what to describe.",
+  "workspace.aiGenerating": "AI is writing the commit message…",
   "workspace.aiFailed": "AI failed to write the commit message",
   "workspace.aiNetworkError": "Could not reach the AI endpoint. Check the URL, network, or CORS settings.",
   "workspace.aiHttpError": "AI endpoint returned {status}: {detail}",
@@ -897,6 +927,9 @@ const en: Messages = {
     "Git records the staged files as one commit on {branch}. Nothing is pushed automatically.",
   "workspace.commitButton": { one: "✓ Commit {n} file", other: "✓ Commit {n} files" },
   "workspace.amend": "Amend last commit",
+  "workspace.amendWarn":
+    "Amend rewrites the last commit (its hash changes). The old commit is backed up under refs/git4u/backup/*; create a recovery branch in Tools → Backup refs, or use Undo in the toast within 10 seconds. If it was already pushed, a normal Push will be rejected—prefer Undo to restore it.",
+  "workspace.amendAnyway": "Amend anyway",
   "workspace.commitFootNote": "No auto-push · Ctrl+Enter commits",
   "workspace.blockStageFirst": "Stage the changes to commit",
   "workspace.blockWriteMessage": "Write a commit message",
@@ -978,9 +1011,9 @@ const en: Messages = {
   "tools.backupsEmpty": "No backup refs yet.",
   "tools.cleanupExpired": "Clean expired backups",
   "tools.cleanupConfirm":
-    "Remove backup refs older than the retention period? Commits and the worktree are not touched.",
+    "Remove backup refs older than the retention period? This cannot be undone; check the list for recovery points you want to keep. Commits and the worktree are not touched.",
   "tools.cleanupNote":
-    "Only backup refs past the retention period are removed; commits and the worktree are untouched. gc / prune of the object database is not available yet.",
+    "Only backup refs past the retention period are removed; commits and the worktree are untouched. Deletion cannot be undone, so create a recovery branch first if needed. gc / prune of the object database is not available yet.",
   "tools.check": "Check",
   "tools.ignorePlaceholder": "Path, e.g. src/app.ts or node_modules/",
   "tools.ignoreSource": "Rule source",
@@ -1083,6 +1116,14 @@ const en: Messages = {
   "branches.tagsGroup": "▾ Tags ({n})",
   "branches.checkoutTooltip": "Check out this branch",
   "branches.checkout": "Check out",
+  "branches.checkoutWarnTitle": "Confirm branch switch",
+  "branches.checkoutWarn":
+    "The working tree still has {n} uncommitted changes. Git will carry them over when possible; if the target branch would overwrite them, Git refuses the switch instead of losing code silently.",
+  "branches.checkoutWarnSolution":
+    "Safer: commit them first or make a manual backup. If Git refuses the switch, resolve the conflicting files and try again.",
+  "branches.checkoutAnyway": "Switch anyway",
+  "branches.createDirtyWarn":
+    "You have uncommitted changes; creating and checking out will carry them to the new branch.",
   "branches.checkedOut": "Checked out {name}",
   "branches.created": "Created branch {name}",
   "branches.detail": "Branch details",
@@ -1136,14 +1177,12 @@ const en: Messages = {
   "settings.sec.appearanceHint": "Theme / language",
   "settings.sec.shortcuts": "Shortcuts",
   "settings.sec.shortcutsHint": "View and rebind",
-  "settings.sec.gitconfig": "Git config",
-  "settings.sec.gitconfigHint": "Read and write .gitconfig",
-  "settings.sec.external": "External tools",
-  "settings.sec.externalHint": "Diff / Merge / Editor",
   "settings.sec.ai": "AI",
   "settings.sec.aiHint": "Off by default · privacy first",
+  "settings.sec.automation": "Automation",
+  "settings.sec.automationHint": "Commit prefixes / automations",
   "settings.sec.workspace": "Workspace",
-  "settings.sec.workspaceHint": "File list / diff / refresh",
+  "settings.sec.workspaceHint": "File list / diff / refresh / default folder",
   "settings.sec.about": "About",
   "settings.sec.aboutHint": "Version and environment",
 
@@ -1188,6 +1227,30 @@ const en: Messages = {
     "Used as the default location when importing a repository from a URL. Each import still shows the final path for you to confirm.",
   "settings.workspace.pickDir": "Choose folder",
   "settings.workspace.resetDone": "Workspace defaults restored",
+
+  "settings.automation.commitFormat": "Commit message prefixes",
+  "settings.automation.commitFormatHint":
+    "The name is shown in the commit panel; click one to apply it, or let AI fill apply it by type.",
+  "settings.automation.commitTypeName": "Type",
+  "settings.automation.commitTypePrefix": "Prefix",
+  "settings.automation.commitTypeAdd": "＋ Add type",
+  "settings.automation.commitFormatAffect":
+    "Applying replaces an existing custom prefix or type prefix such as `feat:` on the first line; it does not validate the message format.",
+  "settings.automation.commitTypeLabel": "Name (optional)",
+  "settings.automation.resetDone": "Automation defaults restored",
+
+  "commitType.feat": "New feature",
+  "commitType.fix": "Bug fix",
+  "commitType.refa": "Refactor",
+  "commitType.doc": "Docs",
+  "commitType.sty": "Formatting",
+  "commitType.test": "Tests",
+  "commitType.perf": "Performance",
+  "commitType.build": "Build",
+  "commitType.release": "Release",
+  "settings.automation.aiPrompt": "AI commit message prompt",
+  "settings.automation.aiPromptHint":
+    "Sent to the AI as the system message. Edit it directly; clearing it restores the built-in default.",
 
   "settings.repo.scope": "Scope",
   "settings.repo.scopeGlobal": "Global",
@@ -1315,13 +1378,6 @@ const en: Messages = {
   "settings.shortcuts.commit": "Commit (workspace)",
   "settings.shortcuts.note": "Only the two most-used shortcuts are shown for now.",
 
-  "settings.gitconfig.title": "Git config",
-  "settings.gitconfig.note":
-    "This section will read and write the real `.gitconfig`, separate from Git4U's own settings. Not available yet.",
-
-  "settings.external.title": "External tools",
-  "settings.external.note": "Configure Diff / Merge / Editor paths and arguments. Not available yet.",
-
   "settings.ai.note":
     "The staged diff is sent to your endpoint only when you click the AI button in the commit panel. Nothing is sent otherwise.",
   "settings.ai.endpoint": "Endpoint (OpenAI-compatible chat/completions)",
@@ -1333,6 +1389,8 @@ const en: Messages = {
   "settings.ai.apiKeyPlaceholder": "sk-...",
   "settings.ai.storage": "Stored on this machine; sent only to the endpoint you enter.",
   "settings.ai.required": "Endpoint and model are required",
+  "settings.ai.test": "Test connection",
+  "settings.ai.testOk": "AI endpoint is reachable",
   "settings.ai.saved": "AI endpoint saved",
   "settings.ai.cleared": "AI endpoint cleared",
   "settings.ai.clear": "Clear",
@@ -1370,6 +1428,28 @@ const MID_STATES: Record<string, MessageKey> = {
 export function midStateLabel(state: string): string {
   const key = MID_STATES[state];
   return key ? t(key) : state;
+}
+
+const COMMIT_TYPE_LABELS: Record<string, MessageKey> = {
+  feat: "commitType.feat",
+  fix: "commitType.fix",
+  refa: "commitType.refa",
+  doc: "commitType.doc",
+  sty: "commitType.sty",
+  test: "commitType.test",
+  perf: "commitType.perf",
+  build: "commitType.build",
+  release: "commitType.release",
+  // 旧默认名称，迁移不生效时也显示可读文案。
+  docs: "commitType.doc",
+  style: "commitType.sty",
+  refactor: "commitType.refa",
+};
+
+/** 提交面板的展示名称；自定义类型回退到原始 name。 */
+export function commitTypeLabel(name: string): string {
+  const key = COMMIT_TYPE_LABELS[name.trim().toLowerCase()];
+  return key ? t(key) : name.trim();
 }
 
 export function t(key: MessageKey, params?: Record<string, string | number>): string {

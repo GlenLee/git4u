@@ -24,8 +24,16 @@ import { api, closeSettingsWindow, errorText, isTauri, notifySettingsChanged, on
   SettingsScope,
   SettingsView,
 } from "@/ipc/types";
-import { clearAiConfig, loadAiConfig, saveAiConfig, type AiConfig } from "@/lib/ai";
-import { LANGUAGES, t } from "@/lib/i18n";
+import {
+  clearAiConfig,
+  defaultSystemPrompt,
+  loadAiConfig,
+  saveAiConfig,
+  testAiConnection,
+  type AiConfig,
+} from "@/lib/ai";
+import { DEFAULT_COMMIT_TYPES } from "@/lib/commitFormat";
+import { commitTypeLabel, LANGUAGES, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { useRepoStore, useUiStore, type UiTheme } from "@/stores/repo";
 
@@ -45,9 +53,8 @@ type SectionKey =
   | "proxy"
   | "credentials"
   | "shortcuts"
-  | "gitconfig"
-  | "external"
   | "ai"
+  | "automation"
   | "about";
 
 const sections = computed<Array<{ key: SectionKey; label: string; hint: string }>>(() => [
@@ -56,9 +63,8 @@ const sections = computed<Array<{ key: SectionKey; label: string; hint: string }
   { key: "proxy", label: t("settings.sec.proxy"), hint: t("settings.sec.proxyHint") },
   { key: "repo", label: t("settings.sec.repo"), hint: t("settings.sec.repoHint") },
   { key: "shortcuts", label: t("settings.sec.shortcuts"), hint: t("settings.sec.shortcutsHint") },
-  { key: "gitconfig", label: t("settings.sec.gitconfig"), hint: t("settings.sec.gitconfigHint") },
-  { key: "external", label: t("settings.sec.external"), hint: t("settings.sec.externalHint") },
   { key: "ai", label: t("settings.sec.ai"), hint: t("settings.sec.aiHint") },
+  { key: "automation", label: t("settings.sec.automation"), hint: t("settings.sec.automationHint") },
   { key: "workspace", label: t("settings.sec.workspace"), hint: t("settings.sec.workspaceHint") },
   { key: "about", label: t("settings.sec.about"), hint: t("settings.sec.aboutHint") },
 ]);
@@ -69,10 +75,9 @@ const fieldIndex: Record<SectionKey, string[]> = {
   repo: ["Pull", "保护分支", "推送审计", "密钥扫描", "自动 Fetch", "备份", "protected", "audit", "secret", "fetch", "backup"],
   appearance: ["主题", "暗色", "亮色", "语言", "字体", "色板", "theme", "dark", "light", "language", "font", "palette"],
   shortcuts: ["快捷键", "Ctrl", "改键", "shortcut", "keybind", "rebind"],
-  gitconfig: ["gitconfig", "全局配置", "仓库配置", "config", "global", "repository"],
-  external: ["Diff", "Merge", "Editor", "外部工具", "external", "tool"],
   ai: ["AI", "Provider", "接口", "模型", "密钥", "endpoint", "model", "key"],
-  workspace: ["文件视图", "Diff", "刷新", "默认工作目录", "导入", "file", "view", "refresh", "workdir", "clone", "import"],
+  automation: ["自动化", "提交", "前缀", "emoji", "AI", "提示词", "prompt", "automation", "commit", "prefix"],
+  workspace: ["文件视图", "Diff", "刷新", "默认工作目录", "file", "view", "refresh", "workdir", "clone", "import"],
   about: ["版本", "Git", "数据目录", "version", "data", "directory"],
 };
 
@@ -143,6 +148,30 @@ function removeAi(): void {
   clearAiConfig();
   ai.value = { endpoint: "", model: "", apiKey: "" };
   message.success(t("settings.ai.cleared"));
+}
+
+const aiTesting = ref(false);
+
+/** 测试当前表单里的配置（不要求先保存）。 */
+async function testAi(): Promise<void> {
+  const config = {
+    endpoint: ai.value.endpoint.trim(),
+    model: ai.value.model.trim(),
+    apiKey: ai.value.apiKey.trim(),
+  };
+  if (!config.endpoint || !config.model) {
+    message.warning(t("settings.ai.required"));
+    return;
+  }
+  aiTesting.value = true;
+  try {
+    await testAiConnection(config);
+    message.success(t("settings.ai.testOk"));
+  } catch (error) {
+    report(error);
+  } finally {
+    aiTesting.value = false;
+  }
 }
 
 const DEFAULT_REPO_SETTINGS: RepoSettings = {
@@ -519,10 +548,15 @@ async function loadInfo(): Promise<void> {
 
 onMounted(async () => {
   if (route.query.repo) settingsScope.value = "repo";
+  // 升级前只在设置窗口里保存过的 AI 配置，打开设置时再同步给主窗口。
+  const savedAi = loadAiConfig();
+  if (savedAi) void saveAiConfig(savedAi);
+  // 提示词直接可编辑：第一次打开时把内置的填进输入框，而不是当占位文字。
+  if (!ui.settings.aiPrompt) ui.settings.aiPrompt = defaultSystemPrompt();
   await Promise.all([loadInfo(), loadRepoSettings(), loadCredentials()]);
   applyDeepLink();
   try {
-    unlistenUiSettings = await onUiSettingsChanged(() => ui.reloadSettings());
+    unlistenUiSettings = await onUiSettingsChanged((next) => ui.reloadSettings(next));
   } catch {
     // 浏览器预览没有跨窗口事件。
   }
@@ -554,6 +588,23 @@ async function chooseWorkDir(): Promise<void> {
   if (picked) ui.settings.defaultWorkDir = picked;
 }
 
+function addCommitType(): void {
+  ui.settings.commitTypes.push({ name: "", prefix: "", label: "" });
+}
+
+const commitTypes = computed(() => ui.settings.commitTypes);
+
+const aiPrompt = computed({
+  get: () => ui.settings.aiPrompt,
+  set: (value: string) => {
+    ui.settings.aiPrompt = value;
+  },
+});
+
+function removeCommitType(index: number): void {
+  ui.settings.commitTypes.splice(index, 1);
+}
+
 async function resetSection(): Promise<void> {
   if (activeSection.value === "appearance") {
     ui.settings.theme = "system";
@@ -567,6 +618,12 @@ async function resetSection(): Promise<void> {
     ui.settings.refreshInterval = 5000;
     ui.settings.defaultWorkDir = "";
     message.success(t("settings.workspace.resetDone"));
+    return;
+  }
+  if (activeSection.value === "automation") {
+    ui.settings.commitTypes = DEFAULT_COMMIT_TYPES.map((item) => ({ ...item }));
+    ui.settings.aiPrompt = "";
+    message.success(t("settings.automation.resetDone"));
     return;
   }
   if (activeSection.value === "repo") {
@@ -840,9 +897,18 @@ async function resetSection(): Promise<void> {
                 />
                 <span class="faint small">{{ t("settings.repo.days") }}</span>
                 <span class="grow"></span>
-                <n-button size="small" :disabled="!windowRepoId" @click="cleanupNow">
-                  {{ t("settings.repo.cleanupNow") }}
-                </n-button>
+                <n-popconfirm
+                  :positive-text="t('tools.cleanupExpired')"
+                  :negative-text="t('common.cancel')"
+                  @positive-click="cleanupNow"
+                >
+                  <template #trigger>
+                    <n-button size="small" :disabled="!windowRepoId">
+                      {{ t("settings.repo.cleanupNow") }}
+                    </n-button>
+                  </template>
+                  {{ t("tools.cleanupConfirm") }}
+                </n-popconfirm>
               </div>
               <div class="affect">
                 {{ t("settings.repo.backupAffect") }}
@@ -991,24 +1057,6 @@ async function resetSection(): Promise<void> {
           </div>
         </template>
 
-        <template v-else-if="activeSection === 'gitconfig'">
-          <div class="settings-field">
-            <label>{{ t("settings.gitconfig.title") }}</label>
-            <div class="note">
-              {{ t("settings.gitconfig.note") }}
-            </div>
-          </div>
-        </template>
-
-        <template v-else-if="activeSection === 'external'">
-          <div class="settings-field">
-            <label>{{ t("settings.external.title") }}</label>
-            <div class="note">
-              {{ t("settings.external.note") }}
-            </div>
-          </div>
-        </template>
-
         <template v-else-if="activeSection === 'ai'">
           <div class="settings-field">
             <label>{{ t("settings.ai.endpoint") }}</label>
@@ -1037,10 +1085,73 @@ async function resetSection(): Promise<void> {
 
           <div class="settings-actions">
             <n-button size="small" type="primary" @click="saveAi">{{ t("common.save") }}</n-button>
+            <n-button size="small" :loading="aiTesting" @click="testAi">
+              {{ t("settings.ai.test") }}
+            </n-button>
             <n-button size="small" @click="removeAi">{{ t("settings.ai.clear") }}</n-button>
           </div>
 
           <div class="note">{{ t("settings.ai.note") }}</div>
+        </template>
+
+        <template v-else-if="activeSection === 'automation'">
+          <div class="settings-field">
+            <div class="cred-head">
+              <label>{{ t("settings.automation.commitFormat") }}</label>
+              <span class="grow"></span>
+              <n-button size="small" @click="addCommitType">
+                {{ t("settings.automation.commitTypeAdd") }}
+              </n-button>
+            </div>
+            <div class="faint small">
+              {{ t("settings.automation.commitFormatHint") }}
+            </div>
+            <div
+              v-for="(item, index) in commitTypes"
+              :key="index"
+              class="row mt8"
+            >
+              <n-input
+                v-model:value="item.label"
+                size="small"
+                style="width: 140px"
+                :placeholder="commitTypeLabel(item.name) || t('settings.automation.commitTypeLabel')"
+              />
+              <n-input
+                v-model:value="item.name"
+                size="small"
+                style="width: 120px"
+                :placeholder="t('settings.automation.commitTypeName')"
+              />
+              <n-input
+                v-model:value="item.prefix"
+                size="small"
+                style="width: 80px"
+                :placeholder="t('settings.automation.commitTypePrefix')"
+              />
+              <n-button
+                size="tiny"
+                quaternary
+                type="error"
+                @click="removeCommitType(index)"
+              >
+                {{ t("common.remove") }}
+              </n-button>
+            </div>
+            <div class="affect">
+              {{ t("settings.automation.commitFormatAffect") }}
+            </div>
+          </div>
+
+          <div class="settings-field">
+            <label>{{ t("settings.automation.aiPrompt") }}</label>
+            <n-input
+              v-model:value="aiPrompt"
+              type="textarea"
+              :autosize="{ minRows: 4, maxRows: 10 }"
+            />
+            <div class="affect">{{ t("settings.automation.aiPromptHint") }}</div>
+          </div>
         </template>
 
         <template v-else>

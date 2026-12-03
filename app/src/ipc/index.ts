@@ -51,6 +51,7 @@ interface Backend {
   writeGitignore(repoId: string, content: string, append: boolean): Promise<void>;
   files(repoId: string): Promise<string[]>;
   filePreview(repoId: string, path: string): Promise<FilePreview>;
+  fileImage(repoId: string, path: string): Promise<string | null>;
   largeFiles(repoId: string, limit: number): Promise<LargeFile[]>;
   backupRefs(repoId: string): Promise<BackupRef[]>;
   checkIgnore(repoId: string, path: string): Promise<IgnoreMatch | null>;
@@ -114,6 +115,7 @@ const tauriBackend: Backend = {
     invoke<void>("repo_write_gitignore", { repoId, content, append }),
   files: (repoId) => invoke<string[]>("repo_files", { repoId }),
   filePreview: (repoId, path) => invoke<FilePreview>("repo_file_preview", { repoId, path }),
+  fileImage: (repoId, path) => invoke<string | null>("repo_file_image", { repoId, path }),
   largeFiles: (repoId, limit) => invoke<LargeFile[]>("repo_large_files", { repoId, limit }),
   backupRefs: (repoId) => invoke<BackupRef[]>("repo_backup_refs", { repoId }),
   checkIgnore: (repoId, path) =>
@@ -199,13 +201,32 @@ export async function onSettingsChanged(handler: () => void): Promise<() => void
   return listen("g4u:settings-changed", () => handler());
 }
 
-export async function notifyUiSettingsChanged(): Promise<void> {
-  if (isTauri) await emit("g4u:ui-settings-changed");
+/** UI 偏好随事件一起带上，避免两个窗口的 localStorage 不同步。 */
+export async function notifyUiSettingsChanged(settings: unknown): Promise<void> {
+  if (isTauri) await emit("g4u:ui-settings-changed", { settings });
 }
 
-export async function onUiSettingsChanged(handler: () => void): Promise<() => void> {
+export async function onUiSettingsChanged(
+  handler: (settings: unknown) => void,
+): Promise<() => void> {
   if (!isTauri) return () => {};
-  return listen("g4u:ui-settings-changed", () => handler());
+  return listen<{ settings: unknown }>("g4u:ui-settings-changed", (event) =>
+    handler(event.payload.settings),
+  );
+}
+
+/** AI 配置同理：设置窗口保存后把配置本身发给主窗口。 */
+export async function notifyAiConfigChanged(config: unknown): Promise<void> {
+  if (isTauri) await emit("g4u:ai-config-changed", { config });
+}
+
+export async function onAiConfigChanged(
+  handler: (config: unknown) => void,
+): Promise<() => void> {
+  if (!isTauri) return () => {};
+  return listen<{ config: unknown }>("g4u:ai-config-changed", (event) =>
+    handler(event.payload.config),
+  );
 }
 
 export function errorText(error: unknown): string {

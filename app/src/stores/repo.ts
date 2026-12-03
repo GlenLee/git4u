@@ -10,6 +10,11 @@ import type {
   SettingsView,
   TagInfo,
 } from "@/ipc/types";
+import {
+  DEFAULT_COMMIT_TYPES,
+  migrateCommitTypes,
+  type CommitType,
+} from "@/lib/commitFormat";
 import { setLanguage, t, type UiLanguage } from "@/lib/i18n";
 import { applyTheme, naiveTheme, type ThemeMode } from "@/styles/tokens";
 
@@ -23,6 +28,10 @@ export interface UiSettings {
   refreshInterval: number;
   /** 从 URL 导入时的默认父目录；仍由用户在导入对话框确认最终路径。 */
   defaultWorkDir: string;
+  /** 提交信息类型前缀，按顺序展示在提交面板。 */
+  commitTypes: CommitType[];
+  /** 自定义 AI 提示词；留空用内置提示词。 */
+  aiPrompt: string;
 }
 
 const UI_SETTINGS_KEY = "git4u.settings";
@@ -33,11 +42,23 @@ const UI_DEFAULTS: UiSettings = {
   diffMode: "side",
   refreshInterval: 5000,
   defaultWorkDir: "",
+  commitTypes: DEFAULT_COMMIT_TYPES,
+  aiPrompt: "",
 };
 
-function loadUiSettings(): UiSettings {
-  const settings = { ...UI_DEFAULTS };
-  const raw = localStorage.getItem(UI_SETTINGS_KEY);
+function defaultSettings(): UiSettings {
+  return {
+    ...UI_DEFAULTS,
+    commitTypes: DEFAULT_COMMIT_TYPES.map((item) => ({ ...item })),
+  };
+}
+
+export function loadUiSettings(): UiSettings {
+  return parseUiSettings(localStorage.getItem(UI_SETTINGS_KEY));
+}
+
+function parseUiSettings(raw: string | null): UiSettings {
+  const settings = defaultSettings();
   let hasSaved = false;
 
   if (raw) {
@@ -60,6 +81,25 @@ function loadUiSettings(): UiSettings {
       }
       if (typeof parsed.defaultWorkDir === "string") {
         settings.defaultWorkDir = parsed.defaultWorkDir;
+      }
+      if (typeof parsed.aiPrompt === "string") {
+        settings.aiPrompt = parsed.aiPrompt;
+      }
+      if (Array.isArray(parsed.commitTypes)) {
+        settings.commitTypes = migrateCommitTypes(
+          parsed.commitTypes
+            .filter(
+              (item): item is CommitType =>
+                !!item &&
+                typeof item.name === "string" &&
+                typeof item.prefix === "string",
+            )
+            .map((item) => ({
+              name: item.name,
+              prefix: item.prefix,
+              ...(typeof item.label === "string" ? { label: item.label } : {}),
+            })),
+        );
       }
       hasSaved = true;
     } catch {
@@ -101,7 +141,7 @@ export const useUiStore = defineStore("ui", () => {
       localStorage.setItem(UI_SETTINGS_KEY, text);
       if (text !== lastUiSettings) {
         lastUiSettings = text;
-        void notifyUiSettingsChanged();
+        void notifyUiSettingsChanged(value);
       }
     },
     { deep: true },
@@ -109,10 +149,15 @@ export const useUiStore = defineStore("ui", () => {
   watch(isDark, (dark) => applyTheme(dark ? "dark" : "light"), { immediate: true });
   watch(() => settings.value.language, setLanguage, { immediate: true });
 
-  function reloadSettings(): void {
-    const next = loadUiSettings();
+  function reloadSettings(payload?: unknown): void {
+    // 优先采用事件里的内容；跨窗口 localStorage 可能还没刷新。
+    const next =
+      payload && typeof payload === "object"
+        ? parseUiSettings(JSON.stringify(payload))
+        : loadUiSettings();
     lastUiSettings = JSON.stringify(next);
     settings.value = next;
+    localStorage.setItem(UI_SETTINGS_KEY, lastUiSettings);
   }
 
   function toggle(): void {
@@ -120,7 +165,7 @@ export const useUiStore = defineStore("ui", () => {
   }
 
   function resetSettings(): void {
-    settings.value = { ...UI_DEFAULTS };
+    settings.value = defaultSettings();
     localStorage.removeItem("git4u.theme");
     localStorage.removeItem("git4u.fileView");
     localStorage.setItem(UI_SETTINGS_KEY, JSON.stringify(settings.value));

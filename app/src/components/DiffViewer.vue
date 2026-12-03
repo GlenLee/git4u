@@ -1,13 +1,33 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import { api } from "@/ipc";
 import type { DiffLine, FileDiff } from "@/ipc/types";
 import { t } from "@/lib/i18n";
 
 const props = defineProps<{
+  repoId: string | null;
   diff: FileDiff | null;
   loading: boolean;
   mode: "side" | "unified";
 }>();
+
+const image = ref<string | null>(null);
+
+watch(
+  () => props.diff,
+  async (diff) => {
+    image.value = null;
+    if (!diff?.binary || !props.repoId) return;
+    const path = diff.path;
+    try {
+      const data = await api.fileImage(props.repoId, path);
+      if (props.diff?.path === path) image.value = data;
+    } catch {
+      // 文件已删除或不可读时保留二进制提示即可。
+    }
+  },
+  { immediate: true },
+);
 
 interface Pair {
   left: DiffLine | null;
@@ -69,6 +89,9 @@ function prefix(kind: DiffLine["kind"]): string {
   <div v-else-if="diff.binary" class="diff">
     <div class="dhead"><span class="mono">{{ diff.path }}</span><span class="faint small">{{ t("diff.binary") }}</span></div>
     <div class="binary-tip">{{ t("diff.binaryTip") }}</div>
+    <div v-if="image" class="binary-image">
+      <img :src="image" :alt="diff.path" />
+    </div>
   </div>
   <div v-else-if="!blocks.length" class="diff-empty">
     {{ t("diff.noText") }}

@@ -10,9 +10,9 @@
       <stop offset="0" stop-color="#a5f7da"/>
       <stop offset="1" stop-color="#2ec18f"/>
     </linearGradient>
-    <linearGradient id="wm" gradientUnits="userSpaceOnUse" x1="150" y1="540" x2="850" y2="1010">
-      <stop offset="0" stop-color="#63e2b7"/>
-      <stop offset="1" stop-color="#2ec18f"/>
+    <linearGradient id="violet" gradientUnits="userSpaceOnUse" x1="200" y1="450" x2="850" y2="820">
+      <stop offset="0" stop-color="#cdb8ff"/>
+      <stop offset="1" stop-color="#7c5cd6"/>
     </linearGradient>
     <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="512" cy="460" r="430">
       <stop offset="0" stop-color="#63e2b7" stop-opacity="0.10"/>
@@ -24,13 +24,14 @@
   <rect width="1024" height="1024" rx="222" fill="url(#glow)"/>
   <rect x="2" y="2" width="1020" height="1020" rx="220" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="4"/>
   <g clip-path="url(#clip)">
-    <g transform="translate(492 580) scale(0.9333)" fill="none" stroke="url(#wm)" stroke-opacity=".10"
+    <g transform="translate(489 470) scale(1)" fill="none" stroke="url(#violet)" stroke-opacity=".30"
        stroke-width="84" stroke-linecap="round" stroke-linejoin="round">
       <path d="M -112 0 V 300"/>
       <path d="M -112 0 L -212 180 H -72"/>
       <path d="M 48 0 V 230 C 48 310 258 310 258 230 V 0"/>
     </g>
-    <text x="512" y="450" text-anchor="middle" font-family="'Segoe UI Black','Segoe UI',Arial,sans-serif"
-          font-weight="900" font-size="400" letter-spacing="2" fill="url(#mint)">GIT</text>
+    <text x="512" y="510" text-anchor="middle" font-family="'Segoe UI Black','Segoe UI',Arial,sans-serif"
+          font-weight="900" font-size="400" letter-spacing="2" fill="url(#mint)"
+          stroke="#131318" stroke-width="8" paint-order="stroke">GIT</text>
   </g>
 </svg>

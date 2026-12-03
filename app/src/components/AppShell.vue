@@ -4,8 +4,9 @@ import { useRoute, useRouter } from "vue-router";
 import { NButton, NModal, NPopconfirm, useMessage } from "naive-ui";
 import DashboardView from "@/views/DashboardView.vue";
 import ImportRepoModal from "@/components/ImportRepoModal.vue";
-import { isTauri, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
+import { isTauri, onAiConfigChanged, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
 import type { PushAuditReport } from "@/ipc/types";
+import { applyAiConfig } from "@/lib/ai";
 import { midStateLabel, t } from "@/lib/i18n";
 import { openProblems, problemCount, useProblemReporter } from "@/lib/problems";
 import { useRepoStore, useUiStore } from "@/stores/repo";
@@ -34,6 +35,7 @@ let autoFetchTimer: ReturnType<typeof setInterval> | undefined;
 let settingsTimer: ReturnType<typeof setInterval> | undefined;
 let unlistenSettings: (() => void) | undefined;
 let unlistenUiSettings: (() => void) | undefined;
+let unlistenAi: (() => void) | undefined;
 
 const syncBusy = ref(false);
 const auditOpen = ref(false);
@@ -175,7 +177,12 @@ onMounted(async () => {
     // 事件监听失败不影响 30s 轮询兜底。
   }
   try {
-    unlistenUiSettings = await onUiSettingsChanged(() => ui.reloadSettings());
+    unlistenUiSettings = await onUiSettingsChanged((next) => ui.reloadSettings(next));
+  } catch {
+    // 浏览器预览没有跨窗口事件。
+  }
+  try {
+    unlistenAi = await onAiConfigChanged(applyAiConfig);
   } catch {
     // 浏览器预览没有跨窗口事件。
   }
@@ -188,6 +195,7 @@ onBeforeUnmount(() => {
   if (settingsTimer) clearInterval(settingsTimer);
   unlistenSettings?.();
   unlistenUiSettings?.();
+  unlistenAi?.();
   window.removeEventListener("keydown", onKeydown);
 });
 
@@ -329,7 +337,7 @@ async function removeRepo(id: string): Promise<void> {
         ⟳
       </n-button>
       <template v-if="repo.activeRepo">
-        <n-button size="small" quaternary @click="toggleCommit">{{ t("workspace.commit") }}</n-button>
+        <n-button size="small" quaternary @click="toggleCommit">Commit</n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doFetch">Fetch</n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doPull">Pull</n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doPush">Push</n-button>
