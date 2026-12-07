@@ -1280,15 +1280,19 @@ impl RepoService {
 
     pub fn env_report(&self, id: &str) -> Result<EnvReport, G4uError> {
         let session = self.session(id)?;
+        // 报告本应用实际注入的代理，而不是进程环境变量：代理只按仓库设置
+        // 注入到单次 git 命令，进程自身通常没有 *_PROXY。
+        let proxy = self.proxy_url(Some(id));
+        let direct = proxy.is_none();
         Ok(EnvReport {
             git_version: git_version(),
             workdir: session.git.workdir.to_string_lossy().into_owned(),
             git_dir: session.git.git_dir.to_string_lossy().into_owned(),
             hooks_path: session.git.config_get("core.hooksPath")?,
             credential_helper: session.git.config_get("credential.helper")?,
-            http_proxy: env_value(&["HTTP_PROXY", "http_proxy"]),
-            https_proxy: env_value(&["HTTPS_PROXY", "https_proxy"]),
-            no_proxy: env_value(&["NO_PROXY", "no_proxy"]),
+            http_proxy: proxy.clone(),
+            https_proxy: proxy,
+            no_proxy: direct.then(|| "*".to_string()),
         })
     }
 
@@ -1982,11 +1986,6 @@ fn resolve_worktree_file(workdir: &Path, relative: &str) -> Result<PathBuf, G4uE
     Ok(resolved)
 }
 
-fn env_value(keys: &[&str]) -> Option<String> {
-    keys.iter()
-        .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
-}
-
 fn gitignore_path(session: &Session) -> Result<PathBuf, G4uError> {
     if session.git.is_bare {
         return Err(G4uError::new(
@@ -2356,6 +2355,27 @@ mod tests {
         let env = service.env_report(&id).unwrap();
         assert!(!env.git_version.is_empty());
         assert!(!env.workdir.is_empty());
+        // 未设置代理时显式直连，不继承进程环境里的 *_PROXY。
+        assert_eq!(env.http_proxy, None);
+        assert_eq!(env.https_proxy, None);
+        assert_eq!(env.no_proxy.as_deref(), Some("*"));
+
+        let proxies = service
+            .save_proxy(g4u_model::ProxyInput {
+                id: None,
+                name: "local".into(),
+                url: "socks5://127.0.0.1:7890".into(),
+            })
+            .unwrap();
+        let mut repo_settings = service.settings(Some(&id)).effective;
+        repo_settings.proxy_id = Some(proxies[0].id.clone());
+        service
+            .save_settings(SettingsScope::Repo, Some(&id), repo_settings)
+            .unwrap();
+        let env = service.env_report(&id).unwrap();
+        assert_eq!(env.https_proxy.as_deref(), Some("socks5://127.0.0.1:7890"));
+        assert_eq!(env.http_proxy, env.https_proxy);
+        assert_eq!(env.no_proxy, None);
 
         let secrets = service.secret_scan(&id, 100).unwrap();
         assert!(secrets.iter().any(|item| item.pattern == "awsKey"));

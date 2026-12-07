@@ -1265,6 +1265,9 @@ async function resetSection(): Promise<void> {
         <div class="faint small">
           {{ t("settings.cred.storage") }}
         </div>
+        <div class="faint small">
+          {{ t("settings.cred.tokenHint") }}
+        </div>
       </div>
       <template #footer>
         <div class="cred-foot">

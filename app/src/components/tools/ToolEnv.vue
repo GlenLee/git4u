@@ -20,7 +20,7 @@ const { data, loading } = useToolData((id) => api.envReport(id));
     <dt>{{ t("tools.envCredential") }}</dt>
     <dd class="mono">{{ data.credentialHelper ?? t("tools.none") }}</dd>
     <dt>{{ t("tools.envProxy") }}</dt>
-    <dd class="mono">{{ data.httpsProxy ?? data.httpProxy ?? t("tools.none") }}</dd>
+    <dd class="mono">{{ data.httpsProxy ?? data.httpProxy ?? t("tools.envDirect") }}</dd>
     <dt>NO_PROXY</dt>
     <dd class="mono">{{ data.noProxy ?? t("tools.none") }}</dd>
   </dl>

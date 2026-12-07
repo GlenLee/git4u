@@ -358,6 +358,7 @@ const zh = {
   "tools.envHooks": "hooks 路径",
   "tools.envCredential": "credential helper",
   "tools.envProxy": "HTTPS / HTTP 代理",
+  "tools.envDirect": "直连（NO_PROXY=*）",
   "tools.secretLine": "行号",
   "tools.secretPattern": "规则",
   "tools.secretsEmpty": "没有命中常见密钥模式。",
@@ -697,6 +698,8 @@ const zh = {
   "settings.cred.password": "密码 / Token",
   "settings.cred.passwordPlaceholderNew": "输入密码或 Access Token",
   "settings.cred.passwordPlaceholderEdit": "留空表示不修改",
+  "settings.cred.tokenHint":
+    "GitHub / Gitee 等平台请使用 Personal Access Token 代替登录密码；GitHub 经典 Token 至少需要 repo 权限。",
   "settings.cred.storage":
     "密文存入 Windows 凭据管理器 / macOS Keychain / Secret Service；本列表不保存密文。",
   "settings.cred.required": "地址和用户名不能为空",
@@ -1272,6 +1275,7 @@ const en: Messages = {
   "tools.envHooks": "Hooks path",
   "tools.envCredential": "Credential helper",
   "tools.envProxy": "HTTPS / HTTP proxy",
+  "tools.envDirect": "Direct (NO_PROXY=*)",
   "tools.secretLine": "Line",
   "tools.secretPattern": "Rule",
   "tools.secretsEmpty": "No common key patterns found.",
@@ -1626,6 +1630,8 @@ const en: Messages = {
   "settings.cred.password": "Password / token",
   "settings.cred.passwordPlaceholderNew": "Enter the password or access token",
   "settings.cred.passwordPlaceholderEdit": "Leave empty to keep it unchanged",
+  "settings.cred.tokenHint":
+    "For GitHub/Gitee, use a personal access token instead of your login password; a classic GitHub token needs at least the repo scope.",
   "settings.cred.storage":
     "Secrets go to Windows Credential Manager / macOS Keychain / Secret Service; this list never stores them.",
   "settings.cred.required": "Address and username are required",

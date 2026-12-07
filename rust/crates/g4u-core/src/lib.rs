@@ -1145,6 +1145,14 @@ fn not_a_repo(path: &Path, human: &str) -> G4uError {
 }
 
 fn apply_credential(cmd: &mut Command, credential: Option<&AskpassCredential>) {
+    // 清空继承的 helper 链：凭证只由 Git4U 的地址级凭证 + askpass 提供。
+    // 即使这次没有匹配凭证也要清空——否则 git 会回退到系统 helper（如 Git
+    // Credential Manager），在无交互的 GUI 进程里弹窗或挂起数分钟，最后才以
+    // 「认证失败」收场；清空后可立即返回「缺少用户名」并提示添加凭证。
+    cmd.env("GIT_CONFIG_COUNT", "1");
+    cmd.env("GIT_CONFIG_KEY_0", "credential.helper");
+    cmd.env("GIT_CONFIG_VALUE_0", "");
+
     let Some(credential) = credential else {
         return;
     };
@@ -1154,10 +1162,6 @@ fn apply_credential(cmd: &mut Command, credential: Option<&AskpassCredential>) {
     cmd.env("G4U_ASKPASS", "1");
     cmd.env("G4U_ASKPASS_USER", &credential.username);
     cmd.env("G4U_ASKPASS_PASS", &credential.password);
-    // 清空继承的 helper 链，只让 askpass 回答本次请求。
-    cmd.env("GIT_CONFIG_COUNT", "1");
-    cmd.env("GIT_CONFIG_KEY_0", "credential.helper");
-    cmd.env("GIT_CONFIG_VALUE_0", "");
 }
 
 fn apply_proxy(cmd: &mut Command, proxy: Option<&str>) {
@@ -2543,6 +2547,54 @@ mod tests {
         assert!(!envs
             .iter()
             .any(|(key, value)| { key.eq_ignore_ascii_case("HTTPS_PROXY") && value.is_some() }));
+    }
+
+    #[test]
+    fn credential_env_clears_inherited_helpers_without_credential() {
+        fn env_of(cmd: &Command) -> Vec<(String, Option<String>)> {
+            cmd.get_envs()
+                .map(|(key, value)| {
+                    (
+                        key.to_string_lossy().into_owned(),
+                        value.map(|value| value.to_string_lossy().into_owned()),
+                    )
+                })
+                .collect()
+        }
+
+        let mut none = Command::new("git");
+        apply_credential(&mut none, None);
+        let envs = env_of(&none);
+        assert!(
+            envs.iter()
+                .any(|(key, value)| key == "GIT_CONFIG_COUNT" && value.as_deref() == Some("1")),
+            "envs={envs:?}"
+        );
+        assert!(
+            envs.iter().any(|(key, value)| key == "GIT_CONFIG_KEY_0"
+                && value.as_deref() == Some("credential.helper")),
+            "envs={envs:?}"
+        );
+        assert!(
+            envs.iter()
+                .any(|(key, value)| key == "GIT_CONFIG_VALUE_0" && value.as_deref() == Some("")),
+            "envs={envs:?}"
+        );
+        assert!(!envs.iter().any(|(key, _)| key == "G4U_ASKPASS"));
+
+        let mut some = Command::new("git");
+        apply_credential(
+            &mut some,
+            Some(&AskpassCredential {
+                username: "user".into(),
+                password: "token".into(),
+            }),
+        );
+        let envs = env_of(&some);
+        assert!(envs
+            .iter()
+            .any(|(key, value)| key == "G4U_ASKPASS_USER" && value.as_deref() == Some("user")));
+        assert!(envs.iter().any(|(key, _)| key == "GIT_ASKPASS"));
     }
 
     #[test]
