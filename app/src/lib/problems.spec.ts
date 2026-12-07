@@ -56,12 +56,13 @@ describe("problems", () => {
   });
 
   it("maps mid-states to copyable commands and a translated label", () => {
-    const rebase = midStateGuide("rebase 中");
+    const rebase = midStateGuide("rebase");
     expect(rebase.continueCmd).toBe("git rebase --continue");
     expect(rebase.abortCmd).toBe("git rebase --abort");
 
     setLanguage("en");
-    expect(midStateGuide("rebase 中").label).toBe("Rebase in progress");
+    expect(midStateGuide("rebase").label).toBe("Rebase in progress");
+    expect(midStateGuide("cherryPick").abortCmd).toBe("git cherry-pick --abort");
     expect(midStateGuide("unknown").statusCmd).toBe("git status");
   });
 });

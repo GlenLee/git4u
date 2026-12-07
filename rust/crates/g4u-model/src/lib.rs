@@ -166,6 +166,17 @@ pub struct UpstreamInfo {
     pub gone: bool,
 }
 
+/// 中间态结构化 code（merge / rebase / cherryPick / revert / bisect）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MidState {
+    Merge,
+    Rebase,
+    CherryPick,
+    Revert,
+    Bisect,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoStatus {
@@ -174,7 +185,7 @@ pub struct RepoStatus {
     pub upstream: Option<UpstreamInfo>,
     pub entries: Vec<StatusEntry>,
     pub conflicts: Vec<String>,
-    pub mid_state: Option<String>,
+    pub mid_state: Option<MidState>,
 }
 
 /// 仓库根目录 `.gitignore` 的读取结果。
@@ -279,7 +290,7 @@ pub struct LockInfo {
 #[serde(rename_all = "camelCase")]
 pub struct LockReport {
     pub index_lock: Option<LockInfo>,
-    pub mid_state: Option<String>,
+    pub mid_state: Option<MidState>,
     pub state_files: Vec<String>,
 }
 
@@ -485,7 +496,7 @@ pub struct RepoSummary {
     pub conflicts: usize,
     pub ahead: u32,
     pub behind: u32,
-    pub mid_state: Option<String>,
+    pub mid_state: Option<MidState>,
     /// 体积/历史统计；路径失效时为 None。
     pub stats: Option<RepoStats>,
     /// 打开失败的仓库（路径失效等）保留在列表中并标注原因。
@@ -668,10 +679,126 @@ pub struct ActivityEntry {
     pub error: Option<String>,
 }
 
+// ---------------------------------------------------------------------------
+// 冲突处理向导（docs/16 契约）
+// ---------------------------------------------------------------------------
+
+/// 冲突形态（git unmerged 阶段位的语义化）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConflictKind {
+    /// UU 双方修改。
+    BothModified,
+    /// AA 双方新增（无共同祖先）。
+    BothAdded,
+    /// UD 我删了、对方改了。
+    DeletedByUs,
+    /// DU 对方删了、我改了。
+    DeletedByThem,
+    /// DD 双方删除。
+    BothDeleted,
+    /// 二进制 / 非 UTF-8，无法文本合并。
+    Binary,
+    /// rename/rename、rename/modify 等重命名撞车。
+    Rename,
+    /// 可执行位等模式冲突（内容相同）。
+    Mode,
+}
+
+/// 一侧的改动摘要（作者 / 时间 / 增删行数）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SideSummary {
+    pub author: String,
+    pub committed_at: i64,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoRefresh {
     pub status: RepoStatus,
     pub log: Vec<CommitSummary>,
     pub branches: BranchListing,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSummaries {
+    pub ours: SideSummary,
+    pub theirs: SideSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictEntry {
+    pub path: String,
+    pub kind: ConflictKind,
+    pub summary: ConflictSummaries,
+}
+
+/// 冲突三方内容（base / ours / theirs）。
+/// 大文件截断（512KB，与文件预览一致）；二进制 / 非 UTF-8 只回标记不回内容。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSides {
+    pub path: String,
+    pub base: Option<String>,
+    pub ours: Option<String>,
+    pub theirs: Option<String>,
+    pub binary: bool,
+    pub truncated: bool,
+}
+
+/// S4 安全检查：残留标记 / 未解决 / 行尾混用。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictCheck {
+    pub leftover_markers: Vec<String>,
+    pub unresolved: Vec<String>,
+    pub eol_mixed: bool,
+}
+
+/// 文件级解决方式（傻瓜层 + 专家层共用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ResolveMode {
+    Ours,
+    Theirs,
+    BothOursFirst,
+    BothTheirsFirst,
+    Delete,
+    Content,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveRequest {
+    pub repo_id: RepoId,
+    pub path: String,
+    pub mode: ResolveMode,
+    /// mode=content 时的合并结果。
+    #[serde(default)]
+    pub content: Option<String>,
+}
+
+/// 冲突向导总览：中间态 + 待解决清单 + 对方作者 + 备份引用。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictOverview {
+    pub mid_state: Option<MidState>,
+    pub entries: Vec<ConflictEntry>,
+    /// 对方侧作者名；对方是多个提交（或无法确定）时为 None，UI 用通用文案。
+    pub theirs_author: Option<String>,
+    /// 进入向导时创建的备份引用名。
+    pub backup_ref: Option<String>,
+}
+
+/// merge_branch 的结果：完成 or 进入冲突。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeOutcome {
+    pub completed: bool,
+    pub conflicts: Vec<String>,
 }

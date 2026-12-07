@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent } from "vue";
 import { NConfigProvider, NDialogProvider, NMessageProvider, darkTheme } from "naive-ui";
 import { useRoute } from "vue-router";
 import AppShell from "@/components/AppShell.vue";
+import ConflictWizard from "@/components/ConflictWizard.vue";
 import ProblemDrawer from "@/components/ProblemDrawer.vue";
 import { useUiStore } from "@/stores/repo";
 
@@ -23,6 +24,7 @@ const standaloneSettings = computed(() => route.path === "/settings-window");
         <SettingsView v-if="standaloneSettings" />
         <AppShell v-else />
         <ProblemDrawer />
+        <ConflictWizard />
       </n-dialog-provider>
     </n-message-provider>
   </n-config-provider>

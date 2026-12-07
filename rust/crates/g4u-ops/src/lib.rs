@@ -12,15 +12,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use g4u_core::{git_version, AskpassCredential, GitRead, GitWrite, SystemGit};
+use g4u_core::{git_version, AskpassCredential, ConflictSide, GitRead, GitWrite, SystemGit};
 use g4u_cred::CredentialStore;
 use g4u_model::{
     suggest, suggest_target, ActivityEntry, AppInfo, AuditFinding, BackupRef, BranchListing,
-    CommandTrace, CommitDetail, CommitSummary, CredentialEntry, CredentialInput,
-    CredentialValidation, EnvReport, EolReport, ErrorKind, FileDiff, FileImageDiff, FilePreview,
-    G4uError, GitignoreFile, IgnoreMatch, LargeFile, LockInfo, LockReport, ObjectStats, Oid,
-    ProxyEntry, ProxyInput, PushAuditReport, ReflogEntry, RemoteInfo, RepoId, RepoRefresh,
-    RepoSettings, RepoStatus, RepoSummary, Risk, SecretFinding, SettingsScope, SettingsView,
+    CommandTrace, CommitDetail, CommitSummary, ConflictCheck, ConflictOverview, ConflictSides,
+    CredentialEntry, CredentialInput, CredentialValidation, EnvReport, EolReport, ErrorKind,
+    FileDiff, FileImageDiff, FilePreview, G4uError, GitignoreFile, IgnoreMatch, LargeFile,
+    LockInfo, LockReport, MergeOutcome, MidState, ObjectStats, Oid, ProxyEntry, ProxyInput,
+    PushAuditReport, ReflogEntry, RemoteInfo, RepoId, RepoRefresh, RepoSettings, RepoStatus,
+    RepoSummary, ResolveMode, ResolveRequest, Risk, SecretFinding, SettingsScope, SettingsView,
     UndoPlan,
 };
 use regex::Regex;
@@ -68,6 +69,12 @@ struct JournalEntry {
     after: Option<String>,
     backup_ref: Option<String>,
     undoable: bool,
+    /// 冲突向导的逐文件记录：涉及的文件路径。
+    #[serde(default)]
+    path: Option<String>,
+    /// 冲突向导的逐文件记录：解决方式（ours / theirs / bothOursFirst / …）。
+    #[serde(default)]
+    mode: Option<String>,
 }
 
 pub struct RepoService {
@@ -77,6 +84,8 @@ pub struct RepoService {
     paths: Mutex<Vec<String>>,
     settings: Mutex<SettingsFile>,
     credentials: CredentialStore,
+    /// 冲突向导会话的备份引用（repo → (head oid, backup ref)）。
+    conflict_backups: Mutex<HashMap<RepoId, (String, String)>>,
 }
 
 impl RepoService {
@@ -90,6 +99,7 @@ impl RepoService {
             paths: Mutex::new(paths),
             settings: Mutex::new(settings),
             credentials,
+            conflict_backups: Mutex::new(HashMap::new()),
         }
     }
 
@@ -357,7 +367,7 @@ impl RepoService {
                     s.staged_count(),
                     s.unstaged_count(),
                     s.conflicts.len(),
-                    s.mid_state.clone(),
+                    s.mid_state,
                     upstream.map(|u| u.ahead).unwrap_or(0),
                     upstream.map(|u| u.behind).unwrap_or(0),
                 )
@@ -765,6 +775,8 @@ impl RepoService {
             after: Some(oid.clone()),
             backup_ref,
             undoable,
+            path: None,
+            mode: None,
         });
         session.bump();
         Ok(oid)
@@ -813,6 +825,8 @@ impl RepoService {
             after: Some(before.clone()),
             backup_ref: Some(backup_ref),
             undoable: false,
+            path: None,
+            mode: None,
         });
         session.bump();
         Ok(Some(before))
@@ -856,6 +870,8 @@ impl RepoService {
             after: Some(parent),
             backup_ref: Some(backup_ref),
             undoable: false,
+            path: None,
+            mode: None,
         });
         session.bump();
         Ok(UndoPlan { commits })
@@ -930,7 +946,26 @@ impl RepoService {
                 proxy.as_deref(),
             )
         };
-        finish_sync(&session, &self.credentials, credential, result)?;
+        match result {
+            Ok(()) => finish_sync(&session, &self.credentials, credential, Ok(()))?,
+            Err(err) => {
+                // 合并冲突不算失败：认证已通过，现场交给冲突向导接管。
+                let conflicted = session
+                    .git
+                    .status()
+                    .map(|status| !status.conflicts.is_empty())
+                    .unwrap_or(false);
+                if !conflicted {
+                    let failure: Result<(), G4uError> =
+                        finish_credentialed(&self.credentials, credential, Err(err));
+                    return failure;
+                }
+                if let Some((id, _)) = credential {
+                    self.credentials.mark_used(&id);
+                }
+                session.bump();
+            }
+        }
         let _ = self.cleanup_backups(id);
         Ok(())
     }
@@ -1312,6 +1347,258 @@ impl RepoService {
         Ok(count)
     }
 
+    // -----------------------------------------------------------------------
+    // 冲突处理向导（ConflictSession，全程写锁；docs/16）
+    // -----------------------------------------------------------------------
+
+    /// 进入向导：清单 + 中间态 + 对方作者 + 备份引用（首次进入即建备份）。
+    pub fn conflict_overview(&self, id: &str) -> Result<ConflictOverview, G4uError> {
+        let session = self.session(id)?;
+        let _guard = session.write_lock.lock().unwrap();
+        let entries = session.git.conflict_entries()?;
+        let mid_state = session.git.mid_state();
+        if entries.is_empty() && mid_state.is_none() {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "当前没有需要解决的冲突。",
+            ));
+        }
+        let backup_ref = self.ensure_conflict_backup(id, &session)?;
+        Ok(ConflictOverview {
+            mid_state,
+            entries,
+            theirs_author: session.git.theirs_author(),
+            backup_ref: Some(backup_ref),
+        })
+    }
+
+    pub fn conflict_sides(&self, id: &str, path: &str) -> Result<ConflictSides, G4uError> {
+        let session = self.session(id)?;
+        let _guard = session.write_lock.lock().unwrap();
+        session.git.conflict_sides(path)
+    }
+
+    pub fn conflict_check(&self, id: &str) -> Result<ConflictCheck, G4uError> {
+        let session = self.session(id)?;
+        let _guard = session.write_lock.lock().unwrap();
+        session.git.conflict_check()
+    }
+
+    pub fn conflict_resolve(&self, request: ResolveRequest) -> Result<(), G4uError> {
+        let id = request.repo_id.clone();
+        let session = self.session(&id)?;
+        let _guard = session.write_lock.lock().unwrap();
+        let backup_ref = self.ensure_conflict_backup(&id, &session)?;
+        let path = safe_relative_path(&request.path)?.to_string();
+
+        // rebase 里 git 的 ours/theirs 与"我的/对方的"相反，按方向映射。
+        let reversed = session.git.mid_state() == Some(MidState::Rebase);
+        let mine = if reversed {
+            ConflictSide::Theirs
+        } else {
+            ConflictSide::Ours
+        };
+        let theirs = if reversed {
+            ConflictSide::Ours
+        } else {
+            ConflictSide::Theirs
+        };
+
+        match request.mode {
+            ResolveMode::Ours => session.git.resolve_take(&path, mine)?,
+            ResolveMode::Theirs => session.git.resolve_take(&path, theirs)?,
+            ResolveMode::Delete => session.git.resolve_delete(&path)?,
+            ResolveMode::Content => {
+                let content = request
+                    .content
+                    .ok_or_else(|| G4uError::new(ErrorKind::CommandFailed, "缺少合并结果内容。"))?;
+                session.git.resolve_with_content(&path, &content)?;
+            }
+            ResolveMode::BothOursFirst | ResolveMode::BothTheirsFirst => {
+                let sides = session.git.conflict_sides(&path)?;
+                if sides.binary || sides.truncated {
+                    return Err(G4uError::new(
+                        ErrorKind::CommandFailed,
+                        "这个文件无法把两边拼在一起，请只保留一边。",
+                    ));
+                }
+                let (mine_text, theirs_text) = if reversed {
+                    (sides.theirs, sides.ours)
+                } else {
+                    (sides.ours, sides.theirs)
+                };
+                let (first, second) = if request.mode == ResolveMode::BothOursFirst {
+                    (mine_text, theirs_text)
+                } else {
+                    (theirs_text, mine_text)
+                };
+                let merged = join_sides(first, second);
+                session.git.resolve_with_content(&path, &merged)?;
+            }
+        }
+
+        let _ = self.append_journal(JournalEntry {
+            repo_id: id,
+            at: now_ms(),
+            op: "conflict.resolve".into(),
+            before: None,
+            after: None,
+            backup_ref: Some(backup_ref),
+            undoable: true,
+            path: Some(path),
+            mode: Some(mode_label(request.mode).into()),
+        });
+        session.bump();
+        Ok(())
+    }
+
+    /// S5 收尾：merge / 无中间态走合并提交，rebase / cherry-pick / revert 走继续。
+    pub fn conflict_finish(&self, id: &str, message: &str) -> Result<(), G4uError> {
+        let session = self.session(id)?;
+        let _guard = session.write_lock.lock().unwrap();
+        if !session.git.conflict_entries()?.is_empty() {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "还有文件没有解决，先处理完再收尾。",
+            )
+            .with_suggestions(vec![suggest(
+                "回到冲突向导继续解决",
+                Risk::Safe,
+                "conflict.wizard",
+            )]));
+        }
+        let backup_ref = self.take_conflict_backup(id);
+        let undoable = match session.git.mid_state() {
+            Some(MidState::Merge) | None => {
+                session.git.merge_continue(message)?;
+                true
+            }
+            Some(MidState::Rebase) | Some(MidState::CherryPick) | Some(MidState::Revert) => {
+                session.git.rebase_continue()?;
+                false
+            }
+            Some(MidState::Bisect) => {
+                return Err(G4uError::new(
+                    ErrorKind::CommandFailed,
+                    "二分查找（bisect）没有收尾提交，请在工具页结束二分。",
+                ));
+            }
+        };
+        let _ = self.append_journal(JournalEntry {
+            repo_id: id.to_string(),
+            at: now_ms(),
+            op: "conflict.finish".into(),
+            before: None,
+            after: None,
+            backup_ref,
+            undoable,
+            path: None,
+            mode: None,
+        });
+        session.bump();
+        Ok(())
+    }
+
+    /// 放弃本次操作：git 原生 abort，恢复到操作前。
+    pub fn conflict_abort(&self, id: &str) -> Result<(), G4uError> {
+        let session = self.session(id)?;
+        let _guard = session.write_lock.lock().unwrap();
+        match session.git.mid_state() {
+            Some(MidState::Merge) => session.git.merge_abort()?,
+            Some(MidState::Rebase)
+            | Some(MidState::CherryPick)
+            | Some(MidState::Revert)
+            | Some(MidState::Bisect) => session.git.rebase_abort()?,
+            None => {
+                return Err(G4uError::new(
+                    ErrorKind::CommandFailed,
+                    "当前没有进行中的合并或变基操作。",
+                ));
+            }
+        }
+        let backup_ref = self.take_conflict_backup(id);
+        let _ = self.append_journal(JournalEntry {
+            repo_id: id.to_string(),
+            at: now_ms(),
+            op: "conflict.abort".into(),
+            before: None,
+            after: None,
+            backup_ref,
+            undoable: false,
+            path: None,
+            mode: None,
+        });
+        session.bump();
+        Ok(())
+    }
+
+    /// 手动合并分支；冲突时返回清单而不是报错，由向导接管。
+    pub fn merge_branch(&self, id: &str, name: &str) -> Result<MergeOutcome, G4uError> {
+        let session = self.session(id)?;
+        let _guard = session.write_lock.lock().unwrap();
+        let head = session.git.rev_parse_head().ok();
+        let backup_ref = head
+            .as_deref()
+            .map(|oid| session.git.create_backup_ref("merge", oid))
+            .transpose()?;
+        let outcome = session.git.merge_branch(name)?;
+        let _ = self.append_journal(JournalEntry {
+            repo_id: id.to_string(),
+            at: now_ms(),
+            op: "merge.branch".into(),
+            before: head,
+            after: None,
+            backup_ref,
+            undoable: outcome.completed,
+            path: None,
+            mode: Some(name.to_string()),
+        });
+        session.bump();
+        Ok(outcome)
+    }
+
+    /// 进入向导即创建备份引用（同一 HEAD 只建一次）。
+    fn ensure_conflict_backup(&self, id: &str, session: &Session) -> Result<String, G4uError> {
+        let head = session.git.rev_parse_head().ok();
+        {
+            let map = self.conflict_backups.lock().unwrap();
+            if let Some((oid, backup)) = map.get(id) {
+                if Some(oid) == head.as_ref() {
+                    return Ok(backup.clone());
+                }
+            }
+        }
+        let Some(head_oid) = head else {
+            return Ok(String::new());
+        };
+        let backup = session.git.create_backup_ref("conflict", &head_oid)?;
+        let _ = self.append_journal(JournalEntry {
+            repo_id: id.to_string(),
+            at: now_ms(),
+            op: "conflict.start".into(),
+            before: Some(head_oid.clone()),
+            after: None,
+            backup_ref: Some(backup.clone()),
+            undoable: false,
+            path: None,
+            mode: None,
+        });
+        self.conflict_backups
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), (head_oid, backup.clone()));
+        Ok(backup)
+    }
+
+    fn take_conflict_backup(&self, id: &str) -> Option<String> {
+        self.conflict_backups
+            .lock()
+            .unwrap()
+            .remove(id)
+            .map(|(_, backup)| backup)
+            .filter(|backup| !backup.is_empty())
+    }
+
     fn credential_for(
         &self,
         session: &Session,
@@ -1338,6 +1625,29 @@ fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+fn mode_label(mode: ResolveMode) -> &'static str {
+    match mode {
+        ResolveMode::Ours => "ours",
+        ResolveMode::Theirs => "theirs",
+        ResolveMode::BothOursFirst => "bothOursFirst",
+        ResolveMode::BothTheirsFirst => "bothTheirsFirst",
+        ResolveMode::Delete => "delete",
+        ResolveMode::Content => "content",
+    }
+}
+
+/// "两个都要"的拼接；保证两段之间恰好一个换行。
+fn join_sides(first: Option<String>, second: Option<String>) -> String {
+    let mut out = first.unwrap_or_default();
+    if let Some(second) = second {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&second);
+    }
+    out
 }
 
 fn load_paths(state_dir: &Path) -> Vec<String> {
@@ -2398,6 +2708,160 @@ mod tests {
 
         service.clear_activity();
         assert!(service.activity_log(10).is_empty());
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// 造冲突仓库：uu 双方改 / ud 我删对方改 / du 对方删我改 / aa 双方新增。
+    fn setup_conflict(root: &Path) -> (RepoService, RepoSummary) {
+        let repo_dir = root.join("repo");
+        let state_dir = root.join("state");
+        fs::create_dir_all(&repo_dir).unwrap();
+        git(&repo_dir, &["init", "-q", "-b", "main"]);
+        git(&repo_dir, &["config", "user.email", "test@example.com"]);
+        git(&repo_dir, &["config", "user.name", "Test"]);
+        git(&repo_dir, &["config", "core.autocrlf", "false"]);
+
+        fs::write(repo_dir.join("uu.txt"), "base uu\n").unwrap();
+        fs::write(repo_dir.join("ud.txt"), "base ud\n").unwrap();
+        fs::write(repo_dir.join("du.txt"), "base du\n").unwrap();
+        git(&repo_dir, &["add", "."]);
+        git(&repo_dir, &["commit", "-q", "-m", "base"]);
+
+        git(&repo_dir, &["switch", "-q", "-c", "theirs"]);
+        fs::write(repo_dir.join("uu.txt"), "theirs uu\n").unwrap();
+        fs::write(repo_dir.join("ud.txt"), "theirs ud\n").unwrap();
+        fs::remove_file(repo_dir.join("du.txt")).unwrap();
+        fs::write(repo_dir.join("aa.txt"), "theirs aa\n").unwrap();
+        git(&repo_dir, &["add", "."]);
+        git(&repo_dir, &["commit", "-q", "-m", "theirs"]);
+
+        git(&repo_dir, &["switch", "-q", "main"]);
+        fs::write(repo_dir.join("uu.txt"), "ours uu\n").unwrap();
+        fs::remove_file(repo_dir.join("ud.txt")).unwrap();
+        fs::write(repo_dir.join("du.txt"), "ours du\n").unwrap();
+        fs::write(repo_dir.join("aa.txt"), "ours aa\n").unwrap();
+        git(&repo_dir, &["add", "."]);
+        git(&repo_dir, &["commit", "-q", "-m", "ours"]);
+
+        let service = RepoService::new(state_dir);
+        let summary = service.open(repo_dir.to_str().unwrap()).unwrap();
+        (service, summary)
+    }
+
+    #[test]
+    fn conflict_session_resolves_finishes_and_journals() {
+        let root = std::env::temp_dir().join(format!(
+            "g4u-ops-conflict-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (service, summary) = setup_conflict(&root);
+        let id = summary.id.clone();
+
+        let outcome = service.merge_branch(&id, "theirs").unwrap();
+        assert!(!outcome.completed);
+        assert_eq!(outcome.conflicts.len(), 4, "{:?}", outcome.conflicts);
+
+        let overview = service.conflict_overview(&id).unwrap();
+        assert_eq!(overview.mid_state, Some(g4u_model::MidState::Merge));
+        assert_eq!(overview.entries.len(), 4);
+        assert!(overview.theirs_author.is_some());
+        let backup = overview.backup_ref.unwrap();
+        assert!(backup.starts_with("refs/git4u/backup/"), "{backup}");
+        // 同一 HEAD 再进向导复用同一个备份引用。
+        assert_eq!(
+            service
+                .conflict_overview(&id)
+                .unwrap()
+                .backup_ref
+                .as_deref(),
+            Some(backup.as_str())
+        );
+
+        let sides = service.conflict_sides(&id, "uu.txt").unwrap();
+        assert_eq!(sides.ours.as_deref(), Some("ours uu\n"));
+
+        let resolve = |path: &str, mode: g4u_model::ResolveMode, content: Option<&str>| {
+            service.conflict_resolve(g4u_model::ResolveRequest {
+                repo_id: id.clone(),
+                path: path.to_string(),
+                mode,
+                content: content.map(str::to_string),
+            })
+        };
+        resolve("uu.txt", g4u_model::ResolveMode::Ours, None).unwrap();
+        resolve("ud.txt", g4u_model::ResolveMode::Theirs, None).unwrap();
+        resolve("du.txt", g4u_model::ResolveMode::Delete, None).unwrap();
+        resolve("aa.txt", g4u_model::ResolveMode::BothOursFirst, None).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("repo/aa.txt")).unwrap(),
+            "ours aa\ntheirs aa\n"
+        );
+
+        let check = service.conflict_check(&id).unwrap();
+        assert!(check.unresolved.is_empty(), "{:?}", check.unresolved);
+        assert!(
+            check.leftover_markers.is_empty(),
+            "{:?}",
+            check.leftover_markers
+        );
+
+        service.conflict_finish(&id, "merge: theirs\n").unwrap();
+        let status = service.status(&id).unwrap();
+        assert!(status.conflicts.is_empty());
+        assert_eq!(status.mid_state, None);
+        assert_eq!(service.log(&id, 10).unwrap()[0].parents.len(), 2);
+
+        let journal = fs::read_to_string(root.join("state/journal.jsonl")).unwrap();
+        assert!(journal.contains("\"op\":\"conflict.start\""), "{journal}");
+        assert!(journal.contains("\"op\":\"conflict.resolve\""), "{journal}");
+        assert!(journal.contains("\"op\":\"conflict.finish\""), "{journal}");
+        assert!(journal.contains(&backup), "{journal}");
+        assert!(service
+            .backup_refs(&id)
+            .unwrap()
+            .iter()
+            .any(|r| r.name == backup));
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn conflict_abort_restores_pre_merge_state() {
+        let root = std::env::temp_dir().join(format!(
+            "g4u-ops-abort-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (service, summary) = setup_conflict(&root);
+        let id = summary.id.clone();
+
+        assert!(service.conflict_overview(&id).is_err()); // 干净仓库没有向导
+        let outcome = service.merge_branch(&id, "theirs").unwrap();
+        assert!(!outcome.completed);
+
+        service.conflict_overview(&id).unwrap();
+        service.conflict_abort(&id).unwrap();
+        let status = service.status(&id).unwrap();
+        assert!(status.conflicts.is_empty());
+        assert_eq!(status.mid_state, None);
+        // abort 后现场恢复：工作区回到 ours 提交。
+        assert_eq!(
+            fs::read_to_string(root.join("repo/uu.txt")).unwrap(),
+            "ours uu\n"
+        );
+        assert!(service.conflict_abort(&id).is_err()); // 没有中间态再放弃应报错
+
+        let journal = fs::read_to_string(root.join("state/journal.jsonl")).unwrap();
+        assert!(journal.contains("\"op\":\"conflict.abort\""), "{journal}");
+
         fs::remove_dir_all(&root).ok();
     }
 }

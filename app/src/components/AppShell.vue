@@ -7,6 +7,7 @@ import ImportRepoModal from "@/components/ImportRepoModal.vue";
 import { isTauri, onAiConfigChanged, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
 import type { PushAuditReport } from "@/ipc/types";
 import { applyAiConfig } from "@/lib/ai";
+import { openConflictWizard } from "@/lib/conflictWizard";
 import { midStateLabel, t } from "@/lib/i18n";
 import { openProblems, problemCount, useProblemReporter } from "@/lib/problems";
 import { useRepoStore, useUiStore } from "@/stores/repo";
@@ -66,7 +67,9 @@ async function doFetch(): Promise<void> {
 }
 
 async function doPull(): Promise<void> {
-  await syncAction(t("app.pullDone"), () => repo.pull());
+  const ok = await syncAction(t("app.pullDone"), () => repo.pull());
+  // 拉取与远端改动撞车时自动弹出冲突向导（入口 1 / 4）。
+  if (ok && repo.conflictCount > 0) openConflictWizard();
 }
 
 async function toggleCommit(): Promise<void> {
@@ -189,7 +192,13 @@ onMounted(async () => {
     // 浏览器预览没有跨窗口事件。
   }
   window.addEventListener("keydown", onKeydown);
+  // 冲突向导收尾后的「去推送」引导。
+  window.addEventListener("g4u:push-request", onPushRequest);
 });
+
+function onPushRequest(): void {
+  void doPush();
+}
 
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
@@ -199,6 +208,7 @@ onBeforeUnmount(() => {
   unlistenUiSettings?.();
   unlistenAi?.();
   window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("g4u:push-request", onPushRequest);
 });
 
 function dotClass(id: string): string {
@@ -268,7 +278,7 @@ async function removeRepo(id: string): Promise<void> {
         </button>
         <span v-if="repo.activeRepo.ahead" class="badge b-blue">↑ {{ repo.activeRepo.ahead }}</span>
         <span v-if="repo.activeRepo.behind" class="badge b-purple">↓ {{ repo.activeRepo.behind }}</span>
-        <span v-if="repo.status?.midState" class="badge b-yellow">⟳ {{ repo.status.midState }}</span>
+        <span v-if="repo.status?.midState" class="badge b-yellow">⟳ {{ midStateLabel(repo.status.midState) }}</span>
       </template>
       <span v-else class="badge plain">{{ t("nav.dashboard") }}</span>
 
@@ -433,6 +443,9 @@ async function removeRepo(id: string): Promise<void> {
               {{ t("app.midStateBanner", { state: midStateLabel(repo.status.midState) }) }}
             </span>
             <span class="grow"></span>
+            <n-button size="tiny" type="primary" @click="openConflictWizard">
+              {{ t("app.midStateContinue") }}
+            </n-button>
             <n-button size="tiny" @click="openProblems">{{ t("problem.open") }}</n-button>
           </div>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { api } from "@/ipc";
-import { t } from "@/lib/i18n";
+import { midStateLabel, t } from "@/lib/i18n";
 import { useToolData } from "@/lib/tools";
 import { useRepoStore } from "@/stores/repo";
 
@@ -30,7 +30,7 @@ const backupCount = computed(() => backups.value?.length ?? 0);
     <dt>{{ t("tools.conflicts") }}</dt>
     <dd>{{ store.conflictCount }}</dd>
     <dt>{{ t("tools.midState") }}</dt>
-    <dd>{{ store.status?.midState ?? t("tools.none") }}</dd>
+    <dd>{{ store.status?.midState ? midStateLabel(store.status.midState) : t("tools.none") }}</dd>
     <dt>{{ t("tools.fileCount") }}</dt>
     <dd>{{ fileCount }}</dd>
     <dt>{{ t("tools.backupCount") }}</dt>

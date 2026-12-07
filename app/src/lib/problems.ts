@@ -3,6 +3,7 @@ import { useMessage } from "naive-ui";
 import { useRouter } from "vue-router";
 import { openSettingsWindow } from "@/ipc";
 import type { G4uError, Suggestion } from "@/ipc/types";
+import { openConflictWizard } from "@/lib/conflictWizard";
 import { midStateLabel, t, type MessageKey } from "@/lib/i18n";
 import { useRepoStore } from "@/stores/repo";
 
@@ -176,6 +177,13 @@ const actions: Record<
       });
     },
   }),
+  "conflict.wizard": () => ({
+    label: t("problem.action.openConflictWizard"),
+    keepProblem: true,
+    run: () => {
+      openConflictWizard();
+    },
+  }),
 };
 
 /** 视图里统一用它报错：toast 只留一行，完整内容进问题抽屉。 */
@@ -240,43 +248,39 @@ export interface MidStateGuide {
   statusCmd: string;
 }
 
-// shortcut: midState 目前是 g4u-core 返回的中文文案，按值映射；后端改成 code 后删掉这里的分支。
+// midState 是结构化 code（merge / rebase / cherryPick / revert / bisect）。
 export function midStateGuide(state: string): MidStateGuide {
   const label = midStateLabel(state);
-  if (state === "合并中") {
-    return {
-      label,
+  const guides: Record<string, Omit<MidStateGuide, "label">> = {
+    merge: {
       continueCmd: "git commit --no-edit",
       abortCmd: "git merge --abort",
       statusCmd: "git status",
-    };
-  }
-  if (state === "rebase 中") {
-    return {
-      label,
+    },
+    rebase: {
       continueCmd: "git rebase --continue",
       abortCmd: "git rebase --abort",
       statusCmd: "git status",
-    };
-  }
-  if (state === "cherry-pick 中") {
-    return {
-      label,
+    },
+    cherryPick: {
       continueCmd: "git cherry-pick --continue",
       abortCmd: "git cherry-pick --abort",
       statusCmd: "git status",
-    };
-  }
-  if (state === "revert 中") {
-    return {
-      label,
+    },
+    revert: {
       continueCmd: "git revert --continue",
       abortCmd: "git revert --abort",
       statusCmd: "git status",
-    };
-  }
-  if (state === "bisect 中") {
-    return { label, continueCmd: null, abortCmd: "git bisect reset", statusCmd: "git bisect log" };
-  }
-  return { label, continueCmd: null, abortCmd: null, statusCmd: "git status" };
+    },
+    bisect: {
+      continueCmd: null,
+      abortCmd: "git bisect reset",
+      statusCmd: "git bisect log",
+    },
+  };
+  const guide = guides[state.trim()];
+  return {
+    label,
+    ...(guide ?? { continueCmd: null, abortCmd: null, statusCmd: "git status" }),
+  };
 }

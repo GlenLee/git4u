@@ -70,6 +70,13 @@ pub fn run() {
             g4u_server::commands::repo_cleanup_backups,
             g4u_server::commands::activity_log,
             g4u_server::commands::activity_clear,
+            g4u_server::commands::repo_conflict_overview,
+            g4u_server::commands::repo_conflict_sides,
+            g4u_server::commands::repo_conflict_check,
+            g4u_server::commands::repo_conflict_resolve,
+            g4u_server::commands::repo_conflict_finish,
+            g4u_server::commands::repo_conflict_abort,
+            g4u_server::commands::repo_merge_branch,
             g4u_server::commands::open_settings_window,
             g4u_server::commands::close_settings_window,
         ])

@@ -12,6 +12,7 @@ import {
   withCommitPrefix,
   type CommitType,
 } from "@/lib/commitFormat";
+import { openConflictWizard } from "@/lib/conflictWizard";
 import { buildFileTree, flattenTree, pathsUnderDirectory, type TreeDirNode } from "@/lib/fileTree";
 import { commitTypeLabel, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
@@ -461,7 +462,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
               <span class="faint small">{{ group.hint }}</span>
               <span class="grow"></span>
               <button
-                v-if="group.action && group.entries.length"
+                v-if="group.key === 'conflicts' && group.entries.length"
+                class="link"
+                @click="openConflictWizard"
+              >
+                {{ t("workspace.group.conflictsAction") }}
+              </button>
+              <button
+                v-else-if="group.action && group.entries.length"
                 class="link"
                 @click="stageAll(group.staged)"
               >

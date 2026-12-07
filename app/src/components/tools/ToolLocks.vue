@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { api } from "@/ipc";
-import { t } from "@/lib/i18n";
+import { midStateLabel, t } from "@/lib/i18n";
 import { useToolActions, useToolData } from "@/lib/tools";
 
 const { data, loading } = useToolData((id) => api.lockReport(id));
@@ -19,7 +19,7 @@ const { copy } = useToolActions();
         <span v-else class="faint">{{ t("tools.none") }}</span>
       </dd>
       <dt>{{ t("tools.midState") }}</dt>
-      <dd>{{ data.midState ?? t("tools.none") }}</dd>
+      <dd>{{ data.midState ? midStateLabel(data.midState) : t("tools.none") }}</dd>
       <dt>{{ t("tools.stateFiles") }}</dt>
       <dd class="mono">{{ data.stateFiles.join(", ") || t("tools.none") }}</dd>
     </dl>

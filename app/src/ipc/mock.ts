@@ -7,6 +7,10 @@ import type {
   BranchListing,
   CommitDetail,
   CommitSummary,
+  ConflictCheck,
+  ConflictEntry,
+  ConflictOverview,
+  ConflictSides,
   CredentialEntry,
   CredentialInput,
   CredentialValidation,
@@ -19,6 +23,7 @@ import type {
   IgnoreMatch,
   LargeFile,
   LockReport,
+  MergeOutcome,
   ObjectStats,
   ProxyEntry,
   ProxyInput,
@@ -29,6 +34,7 @@ import type {
   RepoSettings,
   RepoStatus,
   RepoSummary,
+  ResolveRequest,
   SecretFinding,
   SettingsScope,
   SettingsView,
@@ -69,6 +75,76 @@ function entry(
 }
 
 let entries = baseEntries.map((e) => ({ ...e }));
+
+// ---------------------------------------------------------------------------
+// 冲突向导演示数据：拉取后有 4 个文件需要决定（UU / AA / UD / DU）。
+// ---------------------------------------------------------------------------
+
+interface MockConflict {
+  entry: ConflictEntry;
+  base: string | null;
+  ours: string | null;
+  theirs: string | null;
+}
+
+const mockConflictDemo = (): MockConflict[] => [
+  {
+    entry: {
+      path: "src/token.rs",
+      kind: "bothModified",
+      summary: {
+        ours: { author: "我", committedAt: now - 3600, additions: 2, deletions: 1 },
+        theirs: { author: "zhangsan", committedAt: now - 1800, additions: 3, deletions: 2 },
+      },
+    },
+    base: 'fn refresh() {\n    let token = issue("v1");\n}\n',
+    ours: 'fn refresh() {\n    // 本地：过期前 30 秒主动刷新\n    let token = issue("v2", 30);\n}\n',
+    theirs: 'fn refresh() {\n    // 远端：加了重试\n    let token = retry(|| issue("v2"));\n}\n',
+  },
+  {
+    entry: {
+      path: "docs/config.md",
+      kind: "bothAdded",
+      summary: {
+        ours: { author: "我", committedAt: now - 3200, additions: 8, deletions: 0 },
+        theirs: { author: "zhangsan", committedAt: now - 1500, additions: 12, deletions: 0 },
+      },
+    },
+    base: null,
+    ours: "# 配置说明\n\n在设置窗口里可以配置拉取策略。\n",
+    theirs: "# 配置\n\n支持 HTTP 代理与凭证管理。\n",
+  },
+  {
+    entry: {
+      path: "docs/deploy.md",
+      kind: "deletedByUs",
+      summary: {
+        ours: { author: "我", committedAt: now - 3000, additions: 0, deletions: 6 },
+        theirs: { author: "zhangsan", committedAt: now - 1200, additions: 2, deletions: 1 },
+      },
+    },
+    base: "# 部署\n\n老的部署说明。\n",
+    ours: null,
+    theirs: "# 部署\n\n新的部署说明，含灰度步骤。\n",
+  },
+  {
+    entry: {
+      path: "src/login.rs",
+      kind: "deletedByThem",
+      summary: {
+        ours: { author: "我", committedAt: now - 2800, additions: 3, deletions: 1 },
+        theirs: { author: "zhangsan", committedAt: now - 1000, additions: 0, deletions: 4 },
+      },
+    },
+    base: "fn login() {\n    plain();\n}\n",
+    ours: "fn login() {\n    plain();\n    audit();\n}\n",
+    theirs: null,
+  },
+];
+
+let conflictState: MockConflict[] = mockConflictDemo();
+let mockMidState: "merge" | "rebase" | "cherryPick" | "revert" | "bisect" | null = "merge";
+const mockBackupRef = "refs/git4u/backup/20261130-conflict-a1b2c3f4";
 /** 浏览器预览里克隆出来的仓库，仅存在于内存。 */
 const clonedRepos: RepoSummary[] = [];
 let lastCommit: {
@@ -211,13 +287,22 @@ const tags: TagInfo[] = [
 ];
 
 function currentStatus(): RepoStatus {
+  const conflictEntries: StatusEntry[] = conflictState.map((item) => ({
+    path: item.entry.path,
+    origPath: null,
+    indexState: "unmerged",
+    worktreeState: "unmerged",
+    staged: false,
+    additions: 0,
+    deletions: 0,
+  }));
   return {
     version: 1,
     head: { ...head },
     upstream: { name: "origin/feature/sso", ahead: 2, behind: 0, gone: false },
-    entries: entries.map((e) => ({ ...e })),
-    conflicts: [],
-    midState: null,
+    entries: [...conflictEntries, ...entries.map((e) => ({ ...e }))],
+    conflicts: conflictState.map((item) => item.entry.path),
+    midState: mockMidState,
   };
 }
 
@@ -230,10 +315,10 @@ function summary(): RepoSummary {
     head: { ...head },
     staged: entries.filter((e) => e.staged).length,
     unstaged: entries.filter((e) => !e.staged && e.worktreeState !== "unmodified").length,
-    conflicts: 0,
+    conflicts: conflictState.length,
     ahead: 2,
     behind: 0,
-    midState: null,
+    midState: mockMidState,
     stats: {
       sizeBytes: 48_234_496,
       commitCount: 1284,
@@ -712,6 +797,9 @@ export const mockBackend = {
   },
   async pull(repoId: string): Promise<void> {
     void repoId;
+    // 演示：拉取与远端改动撞车，进入冲突向导。
+    conflictState = mockConflictDemo();
+    mockMidState = "merge";
   },
   async pushAudit(repoId: string): Promise<PushAuditReport> {
     void repoId;
@@ -794,4 +882,59 @@ export const mockBackend = {
     return [];
   },
   async clearActivity(): Promise<void> {},
+  async conflictOverview(repoId: string): Promise<ConflictOverview> {
+    void repoId;
+    return {
+      midState: mockMidState,
+      entries: conflictState.map((item) => ({
+        ...item.entry,
+        summary: {
+          ours: { ...item.entry.summary.ours },
+          theirs: { ...item.entry.summary.theirs },
+        },
+      })),
+      theirsAuthor: "zhangsan",
+      backupRef: mockBackupRef,
+    };
+  },
+  async conflictSides(repoId: string, path: string): Promise<ConflictSides> {
+    void repoId;
+    const item = conflictState.find((x) => x.entry.path === path);
+    return {
+      path,
+      base: item?.base ?? null,
+      ours: item?.ours ?? null,
+      theirs: item?.theirs ?? null,
+      binary: false,
+      truncated: false,
+    };
+  },
+  async conflictCheck(repoId: string): Promise<ConflictCheck> {
+    void repoId;
+    return {
+      leftoverMarkers: [],
+      unresolved: conflictState.map((item) => item.entry.path),
+      eolMixed: false,
+    };
+  },
+  async conflictResolve(request: ResolveRequest): Promise<void> {
+    void request;
+    conflictState = conflictState.filter((item) => item.entry.path !== request.path);
+  },
+  async conflictFinish(repoId: string, message: string): Promise<void> {
+    void repoId;
+    void message;
+    conflictState = [];
+    mockMidState = null;
+  },
+  async conflictAbort(repoId: string): Promise<void> {
+    void repoId;
+    conflictState = [];
+    mockMidState = null;
+  },
+  async mergeBranch(repoId: string, name: string): Promise<MergeOutcome> {
+    void repoId;
+    void name;
+    return { completed: true, conflicts: [] };
+  },
 };

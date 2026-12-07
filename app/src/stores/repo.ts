@@ -4,9 +4,13 @@ import { api, errorText, isTauri, notifyUiSettingsChanged, pickFolder } from "@/
 import type {
   BranchInfo,
   CommitSummary,
+  ConflictCheck,
+  ConflictOverview,
+  ConflictSides,
   PushAuditReport,
   RepoStatus,
   RepoSummary,
+  ResolveRequest,
   SettingsView,
   TagInfo,
   UndoPlan,
@@ -430,6 +434,34 @@ export const useRepoStore = defineStore("repo", () => {
     await refreshAll(true);
   }
 
+  // 冲突处理向导（docs/16）
+  async function conflictOverview(): Promise<ConflictOverview> {
+    return api.conflictOverview(requireActive());
+  }
+
+  async function conflictSides(path: string): Promise<ConflictSides> {
+    return api.conflictSides(requireActive(), path);
+  }
+
+  async function conflictCheck(): Promise<ConflictCheck> {
+    return api.conflictCheck(requireActive());
+  }
+
+  async function conflictResolve(request: Omit<ResolveRequest, "repoId">): Promise<void> {
+    await api.conflictResolve({ ...request, repoId: requireActive() });
+    await refreshAll(true);
+  }
+
+  async function conflictFinish(message: string): Promise<void> {
+    await api.conflictFinish(requireActive(), message);
+    await refreshAll(true);
+  }
+
+  async function conflictAbort(): Promise<void> {
+    await api.conflictAbort(requireActive());
+    await refreshAll(true);
+  }
+
   function requireActive(): string {
     if (!activeId.value) throw new Error(t("common.openRepoFirst"));
     return activeId.value;
@@ -498,5 +530,11 @@ export const useRepoStore = defineStore("repo", () => {
     pull,
     pushAudit,
     push,
+    conflictOverview,
+    conflictSides,
+    conflictCheck,
+    conflictResolve,
+    conflictFinish,
+    conflictAbort,
   };
 });

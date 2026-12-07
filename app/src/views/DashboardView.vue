@@ -4,7 +4,7 @@ import { NButton, useMessage } from "naive-ui";
 import { useRouter } from "vue-router";
 import ImportRepoModal from "@/components/ImportRepoModal.vue";
 import { formatBytes, relativeTime } from "@/lib/format";
-import { localeTag, t } from "@/lib/i18n";
+import { localeTag, midStateLabel, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { useRepoStore } from "@/stores/repo";
 
@@ -93,7 +93,7 @@ function onCloned(): void {
             <span v-if="item.ahead" class="badge b-blue">↑ {{ item.ahead }}</span>
             <span v-if="item.behind" class="badge b-purple">↓ {{ item.behind }}</span>
             <span v-if="item.conflicts" class="badge b-red">{{ t("dashboard.conflicts", { n: item.conflicts }) }}</span>
-            <span v-if="item.midState" class="badge b-yellow">⟳ {{ item.midState }}</span>
+            <span v-if="item.midState" class="badge b-yellow">⟳ {{ midStateLabel(item.midState) }}</span>
             <span v-if="!item.staged && !item.unstaged && !item.conflicts && !item.midState" class="badge plain">
               {{ t("dashboard.clean") }}
             </span>

@@ -16,9 +16,11 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use g4u_model::{
     suggest, BackupRef, BranchInfo, BranchListing, ChangeKind, CommandTrace, CommitDetail,
-    CommitSummary, DiffHunk, DiffLine, DiffLineKind, EolFile, EolReport, ErrorKind, FileDiff,
-    FileStat, G4uError, HeadKind, HeadState, IgnoreMatch, ObjectStats, Oid, PullStrategy,
-    ReflogEntry, RemoteInfo, RepoStats, RepoStatus, Risk, StatusEntry, TagInfo, UpstreamInfo,
+    CommitSummary, ConflictCheck, ConflictEntry, ConflictKind, ConflictSides, ConflictSummaries,
+    DiffHunk, DiffLine, DiffLineKind, EolFile, EolReport, ErrorKind, FileDiff, FileStat, G4uError,
+    HeadKind, HeadState, IgnoreMatch, MergeOutcome, MidState, ObjectStats, Oid, PullStrategy,
+    ReflogEntry, RemoteInfo, RepoStats, RepoStatus, Risk, SideSummary, StatusEntry, TagInfo,
+    UpstreamInfo,
 };
 
 thread_local! {
@@ -115,6 +117,9 @@ pub trait GitRead: Send + Sync {
     /// 读取某个版本的文件内容；`revision` 为空表示暂存区，不存在返回 None。
     fn file_at(&self, revision: &str, path: &str) -> Result<Option<Vec<u8>>, G4uError>;
     fn commit_detail(&self, oid: &str) -> Result<CommitDetail, G4uError>;
+    fn conflict_entries(&self) -> Result<Vec<ConflictEntry>, G4uError>;
+    fn conflict_sides(&self, path: &str) -> Result<ConflictSides, G4uError>;
+    fn conflict_check(&self) -> Result<ConflictCheck, G4uError>;
 }
 
 pub trait GitWrite: Send + Sync {
@@ -128,6 +133,16 @@ pub trait GitWrite: Send + Sync {
         start: Option<&str>,
         checkout: bool,
     ) -> Result<(), G4uError>;
+    fn merge_branch(&self, branch: &str) -> Result<MergeOutcome, G4uError>;
+    fn merge_continue(&self, message: &str) -> Result<Oid, G4uError>;
+    fn merge_abort(&self) -> Result<(), G4uError>;
+    /// rebase / cherry-pick / revert 三族共用的「继续」（提交信息沿用原信息）。
+    fn rebase_continue(&self) -> Result<(), G4uError>;
+    /// rebase / cherry-pick / revert / bisect 族共用的「放弃，回到操作前」。
+    fn rebase_abort(&self) -> Result<(), G4uError>;
+    fn resolve_take(&self, path: &str, side: ConflictSide) -> Result<(), G4uError>;
+    fn resolve_with_content(&self, path: &str, content: &str) -> Result<(), G4uError>;
+    fn resolve_delete(&self, path: &str) -> Result<(), G4uError>;
     fn fetch(
         &self,
         remote: Option<&str>,
@@ -148,6 +163,13 @@ pub trait GitWrite: Send + Sync {
         credential: Option<&AskpassCredential>,
         proxy: Option<&str>,
     ) -> Result<(), G4uError>;
+}
+
+/// 冲突解决取哪一侧。rebase 语义下 ours/theirs 与"我的/对方的"相反，由 ops 层映射。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictSide {
+    Ours,
+    Theirs,
 }
 
 /// 通过 askpass 注入的一次性凭据；不写入 git 配置或磁盘。
@@ -780,20 +802,129 @@ impl SystemGit {
         self.run(&["show", "--format=", "--unified=0", "--no-color", "HEAD"])
     }
 
-    pub fn mid_state(&self) -> Option<String> {
+    pub fn mid_state(&self) -> Option<MidState> {
         let has = |name: &str| self.git_dir.join(name).exists();
         if has("MERGE_HEAD") {
-            Some("合并中".into())
+            Some(MidState::Merge)
         } else if has("rebase-merge") || has("rebase-apply") {
-            Some("rebase 中".into())
+            Some(MidState::Rebase)
         } else if has("CHERRY_PICK_HEAD") {
-            Some("cherry-pick 中".into())
+            Some(MidState::CherryPick)
         } else if has("REVERT_HEAD") {
-            Some("revert 中".into())
+            Some(MidState::Revert)
         } else if has("BISECT_LOG") {
-            Some("bisect 中".into())
+            Some(MidState::Bisect)
         } else {
             None
+        }
+    }
+
+    /// 冲突路径（`git ls-files -u` 去重排序）。
+    fn conflict_paths(&self) -> Result<Vec<String>, G4uError> {
+        let mut paths: Vec<String> = self.conflict_stage_map()?.into_keys().collect();
+        paths.sort();
+        Ok(paths)
+    }
+
+    /// `git ls-files -u` 解析为 path → (stage → (oid, mode))。
+    fn conflict_stage_map(
+        &self,
+    ) -> Result<
+        std::collections::BTreeMap<String, std::collections::BTreeMap<u8, (String, String)>>,
+        G4uError,
+    > {
+        let raw = self.run_bytes(&["ls-files", "-u", "-z"])?;
+        let mut map: std::collections::BTreeMap<
+            String,
+            std::collections::BTreeMap<u8, (String, String)>,
+        > = std::collections::BTreeMap::new();
+        for record in raw.split(|b| *b == 0) {
+            if record.is_empty() {
+                continue;
+            }
+            let text = String::from_utf8_lossy(record);
+            let Some((meta, path)) = text.split_once('\t') else {
+                continue;
+            };
+            let mut parts = meta.split_whitespace();
+            let (Some(mode), Some(oid), Some(stage)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let Ok(stage) = stage.parse::<u8>() else {
+                continue;
+            };
+            map.entry(path.to_string())
+                .or_default()
+                .insert(stage, (oid.to_string(), mode.to_string()));
+        }
+        Ok(map)
+    }
+
+    /// 冲突"对方"侧（MERGE_HEAD / 被摘取的提交等）的作者；
+    /// merge 引入多个远端提交时返回 None（UI 显示通用文案）。
+    pub fn theirs_author(&self) -> Option<String> {
+        let (oid, countable) = if let Some(oid) = self.run_opt(&["rev-parse", "MERGE_HEAD"]) {
+            (oid, true)
+        } else if let Some(oid) = self.run_opt(&["rev-parse", "CHERRY_PICK_HEAD"]) {
+            (oid, false)
+        } else if let Some(oid) = self.run_opt(&["rev-parse", "REVERT_HEAD"]) {
+            (oid, false)
+        } else if let Some(oid) = self.run_opt(&["rev-parse", "REBASE_HEAD"]) {
+            (oid, false)
+        } else {
+            return None;
+        };
+        if countable {
+            let count = self
+                .run_opt(&["rev-list", "--count", &format!("HEAD..{oid}")])
+                .and_then(|raw| raw.trim().parse::<u32>().ok())
+                .unwrap_or(1);
+            if count > 1 {
+                return None;
+            }
+        }
+        self.run_opt(&["log", "-1", "--format=%an", &oid])
+    }
+
+    /// blob 的行数（无换行结尾也算一行）；用于没有共同祖先时的增删行数估算。
+    fn blob_lines(&self, oid: &str) -> u32 {
+        let Ok(bytes) = self.run_bytes(&["cat-file", "blob", oid]) else {
+            return 0;
+        };
+        if bytes.is_empty() {
+            return 0;
+        }
+        let mut lines = bytes.iter().filter(|b| **b == b'\n').count() as u32;
+        if bytes.last() != Some(&b'\n') {
+            lines += 1;
+        }
+        lines
+    }
+
+    /// base → side 的增删行数；无 base 时一侧为整文件行数。
+    fn blob_numstat(&self, base: Option<&str>, side: Option<&str>) -> (u32, u32) {
+        match (base, side) {
+            (Some(base), Some(side)) => {
+                let Ok(raw) = self.run(&["diff", "--numstat", "--no-color", base, side]) else {
+                    return (0, 0);
+                };
+                let mut fields = raw.lines().next().unwrap_or_default().split('\t');
+                let add = fields.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+                let del = fields.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+                (add, del)
+            }
+            (None, Some(side)) => (self.blob_lines(side), 0),
+            (Some(base), None) => (0, self.blob_lines(base)),
+            (None, None) => (0, 0),
+        }
+    }
+
+    /// blob 是否是二进制 / 非 UTF-8（不能进文本编辑器）。
+    fn blob_is_opaque(&self, oid: &str) -> bool {
+        match self.run_bytes(&["cat-file", "blob", oid]) {
+            Ok(bytes) => is_opaque(&bytes),
+            Err(_) => true,
         }
     }
 
@@ -1089,6 +1220,14 @@ fn classify_failure(stderr: &str) -> G4uError {
         )
     } else if lower.contains("nothing to commit") || lower.contains("no changes added to commit") {
         (ErrorKind::NothingToCommit, "没有已暂存的改动，无法提交。")
+    } else if lower.contains("unmerged")
+        || lower.contains("automatic merge failed")
+        || lower.contains("merge conflict")
+    {
+        (
+            ErrorKind::MidStateBlocking,
+            "两边改了同样的内容（冲突），需要你来决定保留哪一边。",
+        )
     } else {
         (
             ErrorKind::CommandFailed,
@@ -1109,6 +1248,10 @@ fn classify_failure(stderr: &str) -> G4uError {
             "repo.refresh",
         )],
         ErrorKind::NotARepo => vec![suggest("选择其他目录", Risk::Safe, "repo.pick")],
+        ErrorKind::MidStateBlocking => vec![
+            suggest("打开冲突向导，逐个解决", Risk::Safe, "conflict.wizard"),
+            suggest("刷新后重试", Risk::Safe, "repo.refresh"),
+        ],
         _ => vec![suggest("刷新后重试", Risk::Safe, "repo.refresh")],
     };
 
@@ -1593,6 +1736,196 @@ impl GitRead for SystemGit {
             files,
         })
     }
+
+    fn conflict_entries(&self) -> Result<Vec<ConflictEntry>, G4uError> {
+        let stage_map = self.conflict_stage_map()?;
+
+        // 双方摘要：ours = HEAD，theirs = MERGE_HEAD / 被摘取的提交。
+        let side_meta = |rev: &str| -> SideSummary {
+            let raw = self.run_opt(&["log", "-1", "--format=%an%x00%ct", rev]);
+            let (author, at) = raw
+                .as_deref()
+                .and_then(|text| text.split_once('\0'))
+                .map(|(author, at)| (author.to_string(), at.trim().parse().unwrap_or(0)))
+                .unwrap_or_default();
+            SideSummary {
+                author,
+                committed_at: at,
+                additions: 0,
+                deletions: 0,
+            }
+        };
+        let ours_meta = side_meta("HEAD");
+        let theirs_rev = [
+            "MERGE_HEAD",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "REBASE_HEAD",
+        ]
+        .iter()
+        .find_map(|rev| self.run_opt(&["rev-parse", rev]).map(|oid| (rev, oid)));
+        let theirs_meta = theirs_rev
+            .as_ref()
+            .map(|(rev, _)| side_meta(rev))
+            .unwrap_or_default();
+
+        let mut entries = Vec::new();
+        for (path, stages) in stage_map {
+            let oid = |stage: u8| stages.get(&stage).map(|(oid, _)| oid.as_str());
+            let mode = |stage: u8| stages.get(&stage).map(|(_, mode)| mode.as_str());
+            let (base, ours, theirs) = (oid(1), oid(2), oid(3));
+
+            let kind = match (base, ours, theirs) {
+                (_, None, None) => ConflictKind::BothDeleted,
+                (None, Some(_), Some(_)) => {
+                    if self.blob_is_opaque(ours.unwrap()) || self.blob_is_opaque(theirs.unwrap()) {
+                        ConflictKind::Binary
+                    } else if ours == theirs && mode(2) != mode(3) {
+                        ConflictKind::Mode
+                    } else {
+                        ConflictKind::BothAdded
+                    }
+                }
+                (Some(_), None, Some(_)) => ConflictKind::DeletedByUs,
+                (Some(_), Some(_), None) => ConflictKind::DeletedByThem,
+                (Some(_), Some(ours), Some(theirs)) => {
+                    if self.blob_is_opaque(ours) || self.blob_is_opaque(theirs) {
+                        ConflictKind::Binary
+                    } else if ours == theirs && mode(2) != mode(3) {
+                        ConflictKind::Mode
+                    } else {
+                        ConflictKind::BothModified
+                    }
+                }
+                // 单侧新增（重命名撞车的两个目标路径），W2 做完整重命名卡片。
+                (None, Some(_), None) | (None, None, Some(_)) => ConflictKind::Rename,
+            };
+
+            let mut ours_summary = ours_meta.clone();
+            let mut theirs_summary = theirs_meta.clone();
+            let (add, del) = self.blob_numstat(base, ours);
+            ours_summary.additions = add;
+            ours_summary.deletions = del;
+            let (add, del) = self.blob_numstat(base, theirs);
+            theirs_summary.additions = add;
+            theirs_summary.deletions = del;
+
+            entries.push(ConflictEntry {
+                path,
+                kind,
+                summary: ConflictSummaries {
+                    ours: ours_summary,
+                    theirs: theirs_summary,
+                },
+            });
+        }
+
+        Ok(entries)
+    }
+
+    fn conflict_sides(&self, path: &str) -> Result<ConflictSides, G4uError> {
+        const LIMIT: usize = 512 * 1024;
+        let stage_map = self.conflict_stage_map()?;
+        let Some(stages) = stage_map.get(path) else {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "该文件不在冲突状态，可能已被解决。",
+            ));
+        };
+        let read = |stage: u8| -> Option<(String, bool)> {
+            let (oid, _) = stages.get(&stage)?;
+            let bytes = self.run_bytes(&["cat-file", "blob", oid]).ok()?;
+            if is_opaque(&bytes) {
+                return None;
+            }
+            Some(truncate_text(&bytes, LIMIT))
+        };
+
+        let opaque = [1u8, 2, 3].iter().any(|stage| {
+            stages
+                .get(stage)
+                .map(|(oid, _)| self.blob_is_opaque(oid))
+                .unwrap_or(false)
+        });
+        if opaque {
+            return Ok(ConflictSides {
+                path: path.to_string(),
+                base: None,
+                ours: None,
+                theirs: None,
+                binary: true,
+                truncated: false,
+            });
+        }
+
+        let base = read(1);
+        let ours = read(2);
+        let theirs = read(3);
+        let truncated = [(&base), (&ours), (&theirs)]
+            .iter()
+            .any(|item| item.as_ref().map(|(_, t)| *t).unwrap_or(false));
+        Ok(ConflictSides {
+            path: path.to_string(),
+            base: base.map(|(text, _)| text),
+            ours: ours.map(|(text, _)| text),
+            theirs: theirs.map(|(text, _)| text),
+            binary: false,
+            truncated,
+        })
+    }
+
+    fn conflict_check(&self) -> Result<ConflictCheck, G4uError> {
+        let unresolved = self.conflict_paths()?;
+        // 扫描面：未解决 + 已解决进暂存区的文件（合并期间解决结果都会 `git add`）。
+        let mut scan: std::collections::BTreeSet<String> = unresolved.iter().cloned().collect();
+        if let Ok(raw) = self.run_bytes(&["diff", "--cached", "--name-only", "-z"]) {
+            for chunk in raw.split(|b| *b == 0) {
+                if !chunk.is_empty() {
+                    scan.insert(String::from_utf8_lossy(chunk).into_owned());
+                }
+            }
+        }
+
+        let mut leftover_markers = Vec::new();
+        for path in &scan {
+            let Ok(bytes) = fs::read(self.workdir.join(path)) else {
+                continue;
+            };
+            if bytes.len() > 1024 * 1024 {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            if text.lines().any(|line| {
+                line.starts_with("<<<<<<<")
+                    || line.starts_with(">>>>>>>")
+                    || line.starts_with("|||||||")
+            }) {
+                leftover_markers.push(path.clone());
+            }
+        }
+        leftover_markers.sort();
+
+        let eol_mixed = self
+            .run(&["ls-files", "--eol"])
+            .map(|raw| {
+                raw.lines().any(|line| {
+                    let Some((meta, path)) = line.rsplit_once('\t') else {
+                        return false;
+                    };
+                    scan.contains(path)
+                        && meta
+                            .split_whitespace()
+                            .any(|part| part == "w/mixed" || part == "i/mixed")
+                })
+            })
+            .unwrap_or(false);
+
+        Ok(ConflictCheck {
+            leftover_markers,
+            unresolved,
+            eol_mixed,
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1696,6 +2029,165 @@ impl GitWrite for SystemGit {
         Ok(())
     }
 
+    fn merge_branch(&self, branch: &str) -> Result<MergeOutcome, G4uError> {
+        let name = branch.trim();
+        if name.is_empty()
+            || name.starts_with('-')
+            || self
+                .execute(&["check-ref-format", "--branch", name], None)
+                .map(|o| !o.status.success())
+                .unwrap_or(true)
+        {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                format!("分支名「{name}」不合法。"),
+            ));
+        }
+        let args = ["merge", "--no-edit", name];
+        let out = self.execute(&args, None)?;
+        if out.status.success() {
+            return Ok(MergeOutcome {
+                completed: true,
+                conflicts: Vec::new(),
+            });
+        }
+        let conflicts = self.conflict_paths()?;
+        if !conflicts.is_empty() {
+            return Ok(MergeOutcome {
+                completed: false,
+                conflicts,
+            });
+        }
+        Err(self.failure(&args, &out))
+    }
+
+    fn merge_continue(&self, message: &str) -> Result<Oid, G4uError> {
+        if !self.conflict_paths()?.is_empty() {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "还有文件没有解决，先处理完再完成合并。",
+            )
+            .with_suggestions(vec![suggest(
+                "回到冲突向导继续解决",
+                Risk::Safe,
+                "conflict.wizard",
+            )]));
+        }
+        if message.trim().is_empty() {
+            // 空信息沿用 git 生成的默认合并信息（Merge branch 'x' into 'y'）。
+            self.run(&["commit", "--no-edit"])?;
+        } else {
+            self.run_with_stdin(&["commit", "-F", "-"], message)?;
+        }
+        self.rev_parse_head()
+    }
+
+    fn merge_abort(&self) -> Result<(), G4uError> {
+        self.run(&["merge", "--abort"])?;
+        Ok(())
+    }
+
+    fn rebase_continue(&self) -> Result<(), G4uError> {
+        if !self.conflict_paths()?.is_empty() {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "还有文件没有解决，先处理完再继续。",
+            )
+            .with_suggestions(vec![suggest(
+                "回到冲突向导继续解决",
+                Risk::Safe,
+                "conflict.wizard",
+            )]));
+        }
+        // 提交信息沿用原信息，不弹编辑器。
+        let sub = if self.git_dir.join("CHERRY_PICK_HEAD").exists() {
+            "cherry-pick"
+        } else if self.git_dir.join("REVERT_HEAD").exists() {
+            "revert"
+        } else {
+            "rebase"
+        };
+        self.run(&["-c", "core.editor=true", sub, "--continue"])?;
+        Ok(())
+    }
+
+    fn rebase_abort(&self) -> Result<(), G4uError> {
+        let sub = if self.git_dir.join("rebase-merge").exists()
+            || self.git_dir.join("rebase-apply").exists()
+        {
+            "rebase"
+        } else if self.git_dir.join("CHERRY_PICK_HEAD").exists() {
+            "cherry-pick"
+        } else if self.git_dir.join("REVERT_HEAD").exists() {
+            "revert"
+        } else if self.git_dir.join("BISECT_LOG").exists() {
+            self.run(&["bisect", "reset"])?;
+            return Ok(());
+        } else {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "当前没有进行中的 rebase / cherry-pick / revert 操作。",
+            ));
+        };
+        self.run(&[sub, "--abort"])?;
+        Ok(())
+    }
+
+    fn resolve_take(&self, path: &str, side: ConflictSide) -> Result<(), G4uError> {
+        let flag = match side {
+            ConflictSide::Ours => "--ours",
+            ConflictSide::Theirs => "--theirs",
+        };
+        self.run(&["checkout", flag, "--", path])?;
+        self.run(&["add", "--", path])?;
+        Ok(())
+    }
+
+    fn resolve_with_content(&self, path: &str, content: &str) -> Result<(), G4uError> {
+        if content.contains('\0') {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "二进制内容不能直接写入，请选择用哪一边的文件。",
+            ));
+        }
+        // 行尾保真：按原文件（ours 优先）的主导行尾写回，避免整文件假 diff。
+        let normalized = match self.conflict_stage_map()?.get(path) {
+            Some(stages) => {
+                if stages.values().any(|(oid, _)| self.blob_is_opaque(oid)) {
+                    return Err(G4uError::new(
+                        ErrorKind::CommandFailed,
+                        "这个文件是二进制或特殊编码，不能文本合并，请选择用哪一边的文件。",
+                    ));
+                }
+                let dominant = [2u8, 1, 3]
+                    .iter()
+                    .find_map(|stage| stages.get(stage))
+                    .and_then(|(oid, _)| self.run_bytes(&["cat-file", "blob", oid]).ok())
+                    .map(|bytes| dominant_eol(&bytes))
+                    .unwrap_or(EolStyle::Lf);
+                match dominant {
+                    EolStyle::Crlf => content.replace("\r\n", "\n").replace('\n', "\r\n"),
+                    EolStyle::Lf => content.replace("\r\n", "\n"),
+                }
+            }
+            None => content.to_string(),
+        };
+        let full = self.workdir.join(path);
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|err| G4uError::internal(format!("创建目录失败: {err}")))?;
+        }
+        fs::write(&full, normalized.as_bytes())
+            .map_err(|err| G4uError::internal(format!("写入合并结果失败: {err}")))?;
+        self.run(&["add", "--", path])?;
+        Ok(())
+    }
+
+    fn resolve_delete(&self, path: &str) -> Result<(), G4uError> {
+        self.run(&["rm", "-f", "--quiet", "--", path])?;
+        Ok(())
+    }
+
     fn fetch(
         &self,
         remote: Option<&str>,
@@ -1764,6 +2256,39 @@ fn map_status_char(c: char) -> ChangeKind {
         'U' => ChangeKind::Unmerged,
         '?' => ChangeKind::Untracked,
         _ => ChangeKind::Unmodified,
+    }
+}
+
+/// 二进制或非 UTF-8（如 GBK）：不能进文本编辑器，只能选边。
+fn is_opaque(bytes: &[u8]) -> bool {
+    bytes.iter().take(8192).any(|b| *b == 0) || std::str::from_utf8(bytes).is_err()
+}
+
+/// 截断到字节上限并保证 UTF-8 边界；返回 (文本, 是否截断)。
+fn truncate_text(bytes: &[u8], limit: usize) -> (String, bool) {
+    if bytes.len() <= limit {
+        return (String::from_utf8_lossy(bytes).into_owned(), false);
+    }
+    let mut cut = &bytes[..limit];
+    while let Err(err) = std::str::from_utf8(cut) {
+        cut = &cut[..err.valid_up_to()];
+    }
+    (String::from_utf8_lossy(cut).into_owned(), true)
+}
+
+enum EolStyle {
+    Lf,
+    Crlf,
+}
+
+/// 文件的主导行尾：CRLF 多于裸 LF 视为 CRLF。
+fn dominant_eol(bytes: &[u8]) -> EolStyle {
+    let crlf = bytes.windows(2).filter(|w| w == b"\r\n").count();
+    let lf = bytes.iter().filter(|b| **b == b'\n').count();
+    if crlf > lf - crlf {
+        EolStyle::Crlf
+    } else {
+        EolStyle::Lf
     }
 }
 
@@ -2205,5 +2730,198 @@ mod tests {
         assert_eq!(diff.hunks[0].lines.len(), 5);
         assert_eq!(diff.hunks[0].lines[2].new_lineno, Some(2));
         assert_eq!(diff.hunks[0].lines[4].new_lineno, Some(4));
+    }
+
+    // -----------------------------------------------------------------------
+    // 冲突处理向导（golden-repo 造冲突）
+    // -----------------------------------------------------------------------
+
+    /// 造一个含 UU / UD / DU / AA / 二进制 五种冲突的仓库；合并留给测试触发。
+    fn setup_conflict_repo(dir: &Path) -> SystemGit {
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?}: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        fs::create_dir_all(dir).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "commit.gpgsign", "false"]);
+
+        fs::write(dir.join("uu.txt"), "base uu\n").unwrap();
+        fs::write(dir.join("ud.txt"), "base ud\n").unwrap();
+        fs::write(dir.join("du.txt"), "base du\n").unwrap();
+        fs::write(dir.join("bin.dat"), [0u8, 1]).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "base"]);
+
+        git(&["switch", "-q", "-c", "theirs"]);
+        fs::write(dir.join("uu.txt"), "theirs uu\n").unwrap();
+        fs::write(dir.join("ud.txt"), "theirs ud\n").unwrap();
+        fs::remove_file(dir.join("du.txt")).unwrap();
+        fs::write(dir.join("aa.txt"), "theirs aa\n").unwrap();
+        fs::write(dir.join("bin.dat"), [0u8, 3]).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "theirs"]);
+
+        git(&["switch", "-q", "main"]);
+        fs::write(dir.join("uu.txt"), "ours uu\n").unwrap();
+        fs::remove_file(dir.join("ud.txt")).unwrap();
+        fs::write(dir.join("du.txt"), "ours du\n").unwrap();
+        fs::write(dir.join("aa.txt"), "ours aa\n").unwrap();
+        fs::write(dir.join("bin.dat"), [0u8, 2]).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "ours"]);
+
+        SystemGit::discover(dir).unwrap()
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "g4u-core-{tag}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn merge_branch_reports_conflicts_and_entries_carry_kinds() {
+        let dir = temp_dir("conflict");
+        let repo = setup_conflict_repo(&dir);
+        assert_eq!(repo.mid_state(), None);
+
+        let outcome = repo.merge_branch("theirs").unwrap();
+        assert!(!outcome.completed);
+        assert_eq!(outcome.conflicts.len(), 5, "{:?}", outcome.conflicts);
+        assert_eq!(repo.mid_state(), Some(MidState::Merge));
+
+        let entries = repo.conflict_entries().unwrap();
+        let kind_of = |path: &str| {
+            entries
+                .iter()
+                .find(|e| e.path == path)
+                .unwrap_or_else(|| panic!("missing {path}"))
+                .kind
+        };
+        assert_eq!(kind_of("uu.txt"), ConflictKind::BothModified);
+        assert_eq!(kind_of("ud.txt"), ConflictKind::DeletedByUs);
+        assert_eq!(kind_of("du.txt"), ConflictKind::DeletedByThem);
+        assert_eq!(kind_of("aa.txt"), ConflictKind::BothAdded);
+        assert_eq!(kind_of("bin.dat"), ConflictKind::Binary);
+
+        let uu = entries.iter().find(|e| e.path == "uu.txt").unwrap();
+        assert_eq!(uu.summary.ours.author, "Test");
+        assert_eq!(uu.summary.ours.additions, 1);
+        assert_eq!(uu.summary.ours.deletions, 1);
+        assert_eq!(uu.summary.theirs.additions, 1);
+        assert_eq!(repo.theirs_author().as_deref(), Some("Test"));
+
+        let sides = repo.conflict_sides("uu.txt").unwrap();
+        assert!(!sides.binary);
+        assert_eq!(sides.base.as_deref(), Some("base uu\n"));
+        assert_eq!(sides.ours.as_deref(), Some("ours uu\n"));
+        assert_eq!(sides.theirs.as_deref(), Some("theirs uu\n"));
+
+        let binary = repo.conflict_sides("bin.dat").unwrap();
+        assert!(binary.binary);
+        assert!(binary.ours.is_none());
+
+        let check = repo.conflict_check().unwrap();
+        assert_eq!(check.unresolved.len(), 5);
+        // 未解决的文本冲突文件自带合并标记，检查器应拦下。
+        assert!(check.leftover_markers.contains(&"uu.txt".to_string()));
+        assert!(!check.eol_mixed);
+
+        assert!(repo.conflict_sides("nope.txt").is_err());
+
+        repo.merge_abort().unwrap();
+        assert_eq!(repo.mid_state(), None);
+        assert!(repo.conflict_entries().unwrap().is_empty());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn resolve_modes_write_and_merge_continue_finishes() {
+        let dir = temp_dir("resolve");
+        let repo = setup_conflict_repo(&dir);
+        assert!(!repo.merge_branch("theirs").unwrap().completed);
+
+        repo.resolve_take("uu.txt", ConflictSide::Ours).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("uu.txt")).unwrap(), "ours uu\n");
+        repo.resolve_take("ud.txt", ConflictSide::Theirs).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("ud.txt")).unwrap(),
+            "theirs ud\n"
+        );
+        repo.resolve_delete("du.txt").unwrap();
+        assert!(!dir.join("du.txt").exists());
+        repo.resolve_take("bin.dat", ConflictSide::Theirs).unwrap();
+        assert_eq!(fs::read(dir.join("bin.dat")).unwrap(), vec![0u8, 3]);
+
+        // 专家模式路径：直接写合并结果；行尾按原文件（LF）保真。
+        repo.resolve_with_content("aa.txt", "both aa\r\nsecond\r\n")
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("aa.txt")).unwrap(),
+            "both aa\nsecond\n"
+        );
+
+        let check = repo.conflict_check().unwrap();
+        assert!(check.unresolved.is_empty(), "{:?}", check.unresolved);
+        assert!(
+            check.leftover_markers.is_empty(),
+            "{:?}",
+            check.leftover_markers
+        );
+
+        // 残留标记必须被拦下。
+        repo.resolve_with_content("aa.txt", "<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> theirs\n")
+            .unwrap();
+        let check = repo.conflict_check().unwrap();
+        assert!(check.leftover_markers.contains(&"aa.txt".to_string()));
+        repo.resolve_with_content("aa.txt", "both aa\n").unwrap();
+
+        let oid = repo.merge_continue("merge theirs\n").unwrap();
+        assert_eq!(repo.mid_state(), None);
+        assert!(repo.conflict_entries().unwrap().is_empty());
+        let log = repo.log(10).unwrap();
+        assert_eq!(log[0].oid, oid);
+        assert_eq!(log[0].parents.len(), 2, "{:?}", log[0].parents);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn resolve_with_content_rejects_binary_and_continue_requires_all_resolved() {
+        let dir = temp_dir("guard");
+        let repo = setup_conflict_repo(&dir);
+        assert!(!repo.merge_branch("theirs").unwrap().completed);
+
+        // 未解决完不允许收尾。
+        assert!(repo.merge_continue("m\n").is_err());
+        assert!(repo.rebase_continue().is_err());
+
+        assert!(repo.resolve_with_content("bin.dat", "text").is_err());
+
+        repo.merge_abort().unwrap();
+        assert_eq!(repo.mid_state(), None);
+        assert!(repo.merge_abort().is_err());
+
+        fs::remove_dir_all(&dir).ok();
     }
 }

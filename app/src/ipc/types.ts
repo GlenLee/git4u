@@ -67,13 +67,16 @@ export interface UpstreamInfo {
   gone: boolean;
 }
 
+/** 中间态结构化 code（对应 g4u-model::MidState）。 */
+export type MidState = "merge" | "rebase" | "cherryPick" | "revert" | "bisect";
+
 export interface RepoStatus {
   version: number;
   head: HeadState;
   upstream: UpstreamInfo | null;
   entries: StatusEntry[];
   conflicts: string[];
-  midState: string | null;
+  midState: MidState | null;
 }
 
 export interface RepoStats {
@@ -97,7 +100,7 @@ export interface RepoSummary {
   conflicts: number;
   ahead: number;
   behind: number;
-  midState: string | null;
+  midState: MidState | null;
   stats: RepoStats | null;
   error: string | null;
 }
@@ -183,7 +186,7 @@ export interface LockInfo {
 
 export interface LockReport {
   indexLock: LockInfo | null;
-  midState: string | null;
+  midState: MidState | null;
   stateFiles: string[];
 }
 
@@ -394,4 +397,80 @@ export interface RepoRefresh {
   status: RepoStatus;
   log: CommitSummary[];
   branches: BranchListing;
+}
+
+// ---------------------------------------------------------------------------
+// 冲突处理向导（docs/16 契约）
+// ---------------------------------------------------------------------------
+
+export type ConflictKind =
+  | "bothModified"
+  | "bothAdded"
+  | "deletedByUs"
+  | "deletedByThem"
+  | "bothDeleted"
+  | "binary"
+  | "rename"
+  | "mode";
+
+export interface SideSummary {
+  author: string;
+  committedAt: number;
+  additions: number;
+  deletions: number;
+}
+
+export interface ConflictSummaries {
+  ours: SideSummary;
+  theirs: SideSummary;
+}
+
+export interface ConflictEntry {
+  path: string;
+  kind: ConflictKind;
+  summary: ConflictSummaries;
+}
+
+/** 冲突三方内容；大文件截断，二进制 / 非 UTF-8 只回标记。 */
+export interface ConflictSides {
+  path: string;
+  base: string | null;
+  ours: string | null;
+  theirs: string | null;
+  binary: boolean;
+  truncated: boolean;
+}
+
+export interface ConflictCheck {
+  leftoverMarkers: string[];
+  unresolved: string[];
+  eolMixed: boolean;
+}
+
+export type ResolveMode =
+  | "ours"
+  | "theirs"
+  | "bothOursFirst"
+  | "bothTheirsFirst"
+  | "delete"
+  | "content";
+
+export interface ResolveRequest {
+  repoId: string;
+  path: string;
+  mode: ResolveMode;
+  content?: string | null;
+}
+
+export interface ConflictOverview {
+  midState: MidState | null;
+  entries: ConflictEntry[];
+  /** 对方侧作者名；多个提交时为 null，UI 用通用文案。 */
+  theirsAuthor: string | null;
+  backupRef: string | null;
+}
+
+export interface MergeOutcome {
+  completed: boolean;
+  conflicts: string[];
 }

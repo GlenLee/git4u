@@ -10,6 +10,9 @@ import type {
   BranchListing,
   CommitDetail,
   CommitSummary,
+  ConflictCheck,
+  ConflictOverview,
+  ConflictSides,
   CredentialEntry,
   CredentialInput,
   CredentialValidation,
@@ -23,6 +26,7 @@ import type {
   IgnoreMatch,
   LargeFile,
   LockReport,
+  MergeOutcome,
   ObjectStats,
   ProxyEntry,
   ProxyInput,
@@ -33,6 +37,7 @@ import type {
   RepoSettings,
   RepoStatus,
   RepoSummary,
+  ResolveRequest,
   SecretFinding,
   SettingsScope,
   SettingsView,
@@ -109,6 +114,13 @@ interface Backend {
   cleanupBackups(repoId: string): Promise<number>;
   activity(limit?: number): Promise<ActivityEntry[]>;
   clearActivity(): Promise<void>;
+  conflictOverview(repoId: string): Promise<ConflictOverview>;
+  conflictSides(repoId: string, path: string): Promise<ConflictSides>;
+  conflictCheck(repoId: string): Promise<ConflictCheck>;
+  conflictResolve(request: ResolveRequest): Promise<void>;
+  conflictFinish(repoId: string, message: string): Promise<void>;
+  conflictAbort(repoId: string): Promise<void>;
+  mergeBranch(repoId: string, name: string): Promise<MergeOutcome>;
 }
 
 const tauriBackend: Backend = {
@@ -181,6 +193,15 @@ const tauriBackend: Backend = {
   cleanupBackups: (repoId) => invoke<number>("repo_cleanup_backups", { repoId }),
   activity: (limit) => invoke<ActivityEntry[]>("activity_log", { limit }),
   clearActivity: () => invoke<void>("activity_clear"),
+  conflictOverview: (repoId) => invoke<ConflictOverview>("repo_conflict_overview", { repoId }),
+  conflictSides: (repoId, path) =>
+    invoke<ConflictSides>("repo_conflict_sides", { repoId, path }),
+  conflictCheck: (repoId) => invoke<ConflictCheck>("repo_conflict_check", { repoId }),
+  conflictResolve: (request) => invoke<void>("repo_conflict_resolve", { request }),
+  conflictFinish: (repoId, message) =>
+    invoke<void>("repo_conflict_finish", { repoId, message }),
+  conflictAbort: (repoId) => invoke<void>("repo_conflict_abort", { repoId }),
+  mergeBranch: (repoId, name) => invoke<MergeOutcome>("repo_merge_branch", { repoId, name }),
 };
 
 const backend = isTauri ? tauriBackend : mockBackend;

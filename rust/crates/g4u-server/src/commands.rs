@@ -1,11 +1,12 @@
 //! Tauri command 定义（必须位于子模块，见 crate 文档）。
 
 use g4u_model::{
-    ActivityEntry, AppInfo, BackupRef, BranchListing, CommitDetail, CommitSummary, CredentialEntry,
-    CredentialInput, CredentialValidation, EnvReport, EolReport, FileDiff, FileImageDiff,
-    FilePreview, G4uError, GitignoreFile, IgnoreMatch, LargeFile, LockReport, ObjectStats, Oid,
-    ProxyEntry, ProxyInput, PushAuditReport, ReflogEntry, RemoteInfo, RepoRefresh, RepoSettings,
-    RepoStatus, RepoSummary, SecretFinding, SettingsScope, SettingsView, UndoPlan,
+    ActivityEntry, AppInfo, BackupRef, BranchListing, CommitDetail, CommitSummary, ConflictCheck,
+    ConflictOverview, ConflictSides, CredentialEntry, CredentialInput, CredentialValidation,
+    EnvReport, EolReport, FileDiff, FileImageDiff, FilePreview, G4uError, GitignoreFile,
+    IgnoreMatch, LargeFile, LockReport, MergeOutcome, ObjectStats, Oid, ProxyEntry, ProxyInput,
+    PushAuditReport, ReflogEntry, RemoteInfo, RepoRefresh, RepoSettings, RepoStatus, RepoSummary,
+    ResolveRequest, SecretFinding, SettingsScope, SettingsView, UndoPlan,
 };
 use tauri::{Manager, State};
 
@@ -595,6 +596,76 @@ pub async fn activity_clear(state: State<'_, ServerState>) -> Result<(), G4uErro
         Ok(())
     })
     .await
+}
+
+// ---------------------------------------------------------------------------
+// 冲突处理向导
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn repo_conflict_overview(
+    state: State<'_, ServerState>,
+    repo_id: String,
+) -> Result<ConflictOverview, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.conflict_overview(&repo_id)).await
+}
+
+#[tauri::command]
+pub async fn repo_conflict_sides(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    path: String,
+) -> Result<ConflictSides, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.conflict_sides(&repo_id, &path)).await
+}
+
+#[tauri::command]
+pub async fn repo_conflict_check(
+    state: State<'_, ServerState>,
+    repo_id: String,
+) -> Result<ConflictCheck, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.conflict_check(&repo_id)).await
+}
+
+#[tauri::command]
+pub async fn repo_conflict_resolve(
+    state: State<'_, ServerState>,
+    request: ResolveRequest,
+) -> Result<(), G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.conflict_resolve(request)).await
+}
+
+#[tauri::command]
+pub async fn repo_conflict_finish(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    message: String,
+) -> Result<(), G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.conflict_finish(&repo_id, &message)).await
+}
+
+#[tauri::command]
+pub async fn repo_conflict_abort(
+    state: State<'_, ServerState>,
+    repo_id: String,
+) -> Result<(), G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.conflict_abort(&repo_id)).await
+}
+
+#[tauri::command]
+pub async fn repo_merge_branch(
+    state: State<'_, ServerState>,
+    repo_id: String,
+    name: String,
+) -> Result<MergeOutcome, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.merge_branch(&repo_id, &name)).await
 }
 
 fn push_query_param(params: &mut Vec<String>, key: &str, value: Option<&str>) {
