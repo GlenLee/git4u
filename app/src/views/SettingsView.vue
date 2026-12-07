@@ -13,7 +13,7 @@ import {
   useMessage,
 } from "naive-ui";
 import { useRoute, useRouter } from "vue-router";
-import { api, closeSettingsWindow, errorText, isTauri, notifySettingsChanged, onUiSettingsChanged, pickFolder } from "@/ipc";import type {
+import { api, closeSettingsWindow, errorText, isTauri, notifySettingsChanged, onUiSettingsChanged, openExternalUrl, pickFolder } from "@/ipc";import type {
   AppInfo,
   CredentialEntry,
   CredentialInput,
@@ -439,6 +439,40 @@ const credForm = ref<{
 }>({ url: "", mode: "password", username: "", password: "" });
 const credMessage = ref("");
 
+/** 主流平台的 Token 申请入口（只放确定可用的官方地址）。 */
+const tokenLinks = [
+  {
+    label: "GitHub",
+    origin: "https://github.com",
+    url: "https://github.com/settings/tokens/new",
+  },
+  {
+    label: "GitLab",
+    origin: "https://gitlab.com",
+    url: "https://gitlab.com/-/user_settings/personal_access_tokens",
+  },
+  {
+    label: "Gitee",
+    origin: "https://gitee.com",
+    url: "https://gitee.com/profile/personal_access_tokens",
+  },
+  {
+    label: "Bitbucket",
+    origin: "https://bitbucket.org",
+    url: "https://bitbucket.org/account/settings/app-passwords/",
+  },
+];
+
+async function openTokenLink(link: (typeof tokenLinks)[number]): Promise<void> {
+  // 地址还没填时顺手带上平台域名，省得再手输。
+  if (!credForm.value.url.trim()) credForm.value.url = link.origin;
+  try {
+    await openExternalUrl(link.url);
+  } catch (error) {
+    report(error);
+  }
+}
+
 async function loadCredentials(): Promise<void> {
   try {
     credentials.value = await api.credentials();
@@ -531,13 +565,14 @@ async function validateCredential(entry: CredentialEntry): Promise<void> {
   credMessage.value = t("settings.cred.validating");
   try {
     const result = await api.validateCredential(windowRepoId.value, entry.id);
-    await loadCredentials();
     credMessage.value = result.message;
     if (result.ok) message.success(result.message);
     else message.error(result.message, { duration: 7000 });
   } catch (error) {
     credMessage.value = "";
     report(error);
+  } finally {
+    await loadCredentials();
   }
 }
 
@@ -1268,6 +1303,17 @@ async function resetSection(): Promise<void> {
         <div class="faint small">
           {{ t("settings.cred.tokenHint") }}
         </div>
+        <div class="token-links">
+          <span>{{ t("settings.cred.tokenLinks") }}</span>
+          <button
+            v-for="link in tokenLinks"
+            :key="link.label"
+            type="button"
+            @click="openTokenLink(link)"
+          >
+            {{ link.label }}
+          </button>
+        </div>
       </div>
       <template #footer>
         <div class="cred-foot">
@@ -1525,5 +1571,24 @@ async function resetSection(): Promise<void> {
   align-items: center;
   gap: 8px;
   width: 100%;
+}
+.token-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+.token-links button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+}
+.token-links button:hover {
+  text-decoration: underline;
 }
 </style>

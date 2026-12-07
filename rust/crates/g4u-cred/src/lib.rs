@@ -136,13 +136,7 @@ impl CredentialStore {
             let Some(candidate) = parse_url(&entry.url) else {
                 continue;
             };
-            if candidate.origin != target.origin {
-                continue;
-            }
-            if !candidate.path.is_empty()
-                && target.path != candidate.path
-                && !target.path.starts_with(&format!("{}/", candidate.path))
-            {
+            if !url_applies(&candidate, &target) {
                 continue;
             }
             let better = best
@@ -165,6 +159,20 @@ impl CredentialStore {
             username: entry.username.clone(),
             password,
         }))
+    }
+
+    /// 判断某条凭证是否适用于给定远端地址（与 `matched` 使用同一套主机 + 路径前缀规则）。
+    pub fn applies_to(&self, id: &str, remote_url: &str) -> bool {
+        let Some(target) = parse_url(remote_url) else {
+            return false;
+        };
+        let entries = self.entries.lock().unwrap();
+        let Some(entry) = entries.iter().find(|entry| entry.id == id) else {
+            return false;
+        };
+        parse_url(&entry.url)
+            .map(|candidate| url_applies(&candidate, &target))
+            .unwrap_or(false)
     }
 
     pub fn secret_for(&self, id: &str) -> Result<MatchedCredential, G4uError> {
@@ -311,6 +319,14 @@ fn parse_path_len(raw: &str) -> usize {
     parse_url(raw).map(|parsed| parsed.path.len()).unwrap_or(0)
 }
 
+/// 同一 host 下，凭证配置的前缀必须覆盖目标地址；配置为空表示该 host 全部适用。
+fn url_applies(candidate: &ParsedUrl, target: &ParsedUrl) -> bool {
+    candidate.origin == target.origin
+        && (candidate.path.is_empty()
+            || target.path == candidate.path
+            || target.path.starts_with(&format!("{}/", candidate.path)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,6 +343,26 @@ mod tests {
         assert_eq!(parse_path_len("https://github.com/git4u"), 6);
         assert!(target.path.starts_with("/git4u/"));
         assert!(parse_url("git@github.com:git4u/api.git").is_none());
+    }
+
+    #[test]
+    fn applies_to_checks_origin_and_path_prefix() {
+        let store = CredentialStore {
+            state_dir: std::env::temp_dir(),
+            entries: Mutex::new(vec![CredentialEntry {
+                id: "c1".into(),
+                url: "https://github.com/git4u".into(),
+                mode: CredentialMode::Token,
+                username: "u".into(),
+                last_used: None,
+                status: "unverified".into(),
+            }]),
+        };
+        assert!(store.applies_to("c1", "https://github.com/git4u/api.git"));
+        assert!(store.applies_to("c1", "https://github.com/git4u"));
+        assert!(!store.applies_to("c1", "https://github.com/other/api.git"));
+        assert!(!store.applies_to("c1", "https://gitee.com/git4u/api.git"));
+        assert!(!store.applies_to("missing", "https://github.com/git4u/api.git"));
     }
 
     #[test]

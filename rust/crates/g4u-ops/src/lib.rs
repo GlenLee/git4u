@@ -636,13 +636,37 @@ impl RepoService {
             .get(id)
             .ok_or_else(|| G4uError::new(ErrorKind::CommandFailed, "凭证不存在或已被删除。"))?;
         let session = self.session(repo_id)?;
+        // 凭证里的地址只是「匹配前缀」，不一定是仓库地址（例如 https://github.com）。
+        // 直接拿它做 ls-remote 会打到网页/404，被误判成凭证问题；优先用当前仓库
+        // 里真正匹配这条凭证的远端地址。
+        let remotes = session.git.remotes().unwrap_or_default();
+        let probe_url = remotes
+            .iter()
+            .map(|remote| remote.url.clone())
+            .find(|url| self.credentials.applies_to(id, url));
+        let Some(probe_url) = probe_url else {
+            return Err(G4uError::new(
+                ErrorKind::CommandFailed,
+                "当前仓库没有与这条凭证匹配的远端，无法验证。请打开使用该凭证的仓库后再试。",
+            )
+            .with_cause(format!(
+                "凭证地址：{}；仓库远端：{}",
+                entry.url,
+                remotes
+                    .iter()
+                    .map(|remote| remote.url.as_str())
+                    .collect::<Vec<_>>()
+                    .join("、")
+            ))
+            .with_suggestions(vec![suggest("刷新后重试", Risk::Safe, "repo.refresh")]));
+        };
         let matched = self.credentials.secret_for(id)?;
         let credential = AskpassCredential {
             username: matched.username,
             password: matched.password,
         };
         match session.git.ls_remote(
-            &entry.url,
+            &probe_url,
             Some(&credential),
             self.proxy_url(Some(repo_id)).as_deref(),
         ) {
@@ -650,17 +674,24 @@ impl RepoService {
                 self.credentials.mark_used(id);
                 Ok(CredentialValidation {
                     ok: true,
-                    message: "验证通过（只读 ls-remote 探测）。".into(),
+                    message: format!("验证通过（只读 ls-remote 探测 {probe_url}）。"),
                     status: "ok".into(),
                 })
             }
-            Err(error) => {
-                self.credentials.mark_failed(id, "expired");
-                Ok(CredentialValidation {
-                    ok: false,
-                    message: error.human,
-                    status: "expired".into(),
-                })
+            Err(mut error) => {
+                // 只有明确的认证失败才把凭证标记为需更新；网络/代理错误不应改写状态。
+                if error.kind == ErrorKind::AuthFailed {
+                    self.credentials.mark_failed(id, "expired");
+                    error = error.with_suggestions(vec![
+                        suggest_target("更新此地址的凭证", Risk::Safe, "credentials.update", id),
+                        suggest(
+                            "若使用 SSH，请检查 ~/.ssh/config 与密钥",
+                            Risk::Safe,
+                            "manual",
+                        ),
+                    ]);
+                }
+                Err(error)
             }
         }
     }

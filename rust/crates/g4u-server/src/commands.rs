@@ -3,7 +3,7 @@
 use g4u_model::{
     ActivityEntry, AppInfo, BackupRef, BranchListing, CommitDetail, CommitSummary, ConflictCheck,
     ConflictOverview, ConflictSides, CredentialEntry, CredentialInput, CredentialValidation,
-    EnvReport, EolReport, FileDiff, FileImageDiff, FilePreview, G4uError, GitignoreFile,
+    EnvReport, EolReport, ErrorKind, FileDiff, FileImageDiff, FilePreview, G4uError, GitignoreFile,
     IgnoreMatch, LargeFile, LockReport, MergeOutcome, ObjectStats, Oid, ProxyEntry, ProxyInput,
     PushAuditReport, ReflogEntry, RemoteInfo, RepoRefresh, RepoSettings, RepoStatus, RepoSummary,
     ResolveRequest, SecretFinding, SettingsScope, SettingsView, UndoPlan,
@@ -731,4 +731,54 @@ pub async fn open_settings_window(
 #[tauri::command]
 pub fn close_settings_window(window: tauri::Window) -> Result<(), String> {
     window.close().map_err(|err| err.to_string())
+}
+
+/// 只接受 http / https 的外部链接；用于「获取 Token」等一键打开浏览器。
+fn external_url(raw: &str) -> Result<String, G4uError> {
+    let parsed = url::Url::parse(raw.trim())
+        .map_err(|_| G4uError::new(ErrorKind::CommandFailed, "链接格式不正确。"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(G4uError::new(
+            ErrorKind::CommandFailed,
+            "只允许打开 http / https 链接。",
+        ));
+    }
+    Ok(parsed.to_string())
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), G4uError> {
+    let target = external_url(&url)?;
+    #[cfg(target_os = "windows")]
+    let spawned = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &target])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let spawned = std::process::Command::new("open").arg(&target).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let spawned = std::process::Command::new("xdg-open").arg(&target).spawn();
+    spawned.map_err(|err| G4uError::internal(format!("无法打开浏览器: {err}")))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_url_rejects_non_http_schemes() {
+        assert_eq!(
+            external_url(" https://github.com/settings/tokens ").unwrap(),
+            "https://github.com/settings/tokens"
+        );
+        assert!(external_url("http://example.com/a").is_ok());
+        for raw in [
+            "javascript:alert(1)",
+            "file:///C:/Windows/win.ini",
+            "ftp://example.com",
+            "not a url",
+        ] {
+            assert!(external_url(raw).is_err(), "{raw}");
+        }
+    }
 }

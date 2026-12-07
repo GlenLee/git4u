@@ -1226,6 +1226,7 @@ dependencies = [
  "g4u-model",
  "g4u-ops",
  "tauri",
+ "url",
 ]
 
 [[package]]

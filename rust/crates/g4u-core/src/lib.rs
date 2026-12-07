@@ -384,8 +384,22 @@ impl SystemGit {
         credential: Option<&AskpassCredential>,
         proxy: Option<&str>,
     ) -> Result<Output, G4uError> {
+        self.execute_with_network_opts(args, stdin, credential, proxy, false)
+    }
+
+    fn execute_with_network_opts(
+        &self,
+        args: &[&str],
+        stdin: Option<&str>,
+        credential: Option<&AskpassCredential>,
+        proxy: Option<&str>,
+        force_basic_auth: bool,
+    ) -> Result<Output, G4uError> {
         let mut cmd = self.command(args);
         apply_credential(&mut cmd, credential);
+        if force_basic_auth {
+            apply_basic_auth(&mut cmd, credential);
+        }
         apply_proxy(&mut cmd, proxy);
         cmd.stdin(if stdin.is_some() {
             Stdio::piped()
@@ -449,7 +463,18 @@ impl SystemGit {
         credential: Option<&AskpassCredential>,
         proxy: Option<&str>,
     ) -> Result<String, G4uError> {
-        let out = self.execute_with_network(args, None, credential, proxy)?;
+        self.run_with_credential_opts(args, credential, proxy, false)
+    }
+
+    fn run_with_credential_opts(
+        &self,
+        args: &[&str],
+        credential: Option<&AskpassCredential>,
+        proxy: Option<&str>,
+        force_basic_auth: bool,
+    ) -> Result<String, G4uError> {
+        let out =
+            self.execute_with_network_opts(args, None, credential, proxy, force_basic_auth)?;
         if !out.status.success() {
             return Err(self.failure(args, &out));
         }
@@ -463,7 +488,14 @@ impl SystemGit {
         credential: Option<&AskpassCredential>,
         proxy: Option<&str>,
     ) -> Result<String, G4uError> {
-        self.run_with_credential(&["ls-remote", "--heads", url], credential, proxy)
+        // 公共仓库不认证也能读，普通 ls-remote 不会真正验证 token。
+        // 显式预置 Basic 头，错误的 token 才会拿到 401，验证结果才有意义。
+        self.run_with_credential_opts(
+            &["ls-remote", "--heads", url],
+            credential,
+            proxy,
+            credential.is_some(),
+        )
     }
 
     /// 已跟踪 + 未跟踪（排除忽略）的工作区文件，按路径排序。
@@ -1164,6 +1196,45 @@ fn apply_credential(cmd: &mut Command, credential: Option<&AskpassCredential>) {
     cmd.env("G4U_ASKPASS_PASS", &credential.password);
 }
 
+/// 预置 Basic 认证头（仅用于「验证凭证」的 ls-remote）。
+/// 用 GIT_CONFIG_* 环境变量注入，避免写进命令行与操作日志。
+fn apply_basic_auth(cmd: &mut Command, credential: Option<&AskpassCredential>) {
+    let Some(credential) = credential else {
+        return;
+    };
+    let token =
+        base64_encode(format!("{}:{}", credential.username, credential.password).as_bytes());
+    cmd.env("GIT_CONFIG_COUNT", "2");
+    cmd.env("GIT_CONFIG_KEY_1", "http.extraHeader");
+    cmd.env(
+        "GIT_CONFIG_VALUE_1",
+        format!("Authorization: Basic {token}"),
+    );
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
+        out.push(TABLE[(n >> 18) as usize & 63] as char);
+        out.push(TABLE[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 fn apply_proxy(cmd: &mut Command, proxy: Option<&str>) {
     for key in [
         "http_proxy",
@@ -1217,6 +1288,12 @@ fn classify_failure(stderr: &str) -> G4uError {
     } else if lower.contains("authentication failed")
         || lower.contains("could not read username")
         || lower.contains("permission denied")
+        || lower.contains("denied to")
+        || lower.contains("bad credentials")
+        || lower.contains("invalid username or password")
+        || lower.contains("password authentication was removed")
+        || lower.contains("returned error: 401")
+        || lower.contains("returned error: 403")
     {
         (
             ErrorKind::AuthFailed,
@@ -2550,6 +2627,23 @@ mod tests {
     }
 
     #[test]
+    fn classifies_github_permission_and_http_auth_errors() {
+        for stderr in [
+            "remote: Permission to owner/repo.git denied to user.",
+            "fatal: unable to access 'https://github.com/x/y.git/': The requested URL returned error: 401",
+            "fatal: unable to access 'https://github.com/x/y.git/': The requested URL returned error: 403",
+            "fatal: Authentication failed for 'https://github.com/x/y.git/'",
+        ] {
+            let error = classify_failure(stderr);
+            assert_eq!(error.kind, ErrorKind::AuthFailed, "{stderr}");
+            assert!(
+                error.cause_chain.iter().any(|cause| cause == stderr),
+                "cause chain should keep raw stderr: {error:?}"
+            );
+        }
+    }
+
+    #[test]
     fn credential_env_clears_inherited_helpers_without_credential() {
         fn env_of(cmd: &Command) -> Vec<(String, Option<String>)> {
             cmd.get_envs()
@@ -2595,6 +2689,32 @@ mod tests {
             .iter()
             .any(|(key, value)| key == "G4U_ASKPASS_USER" && value.as_deref() == Some("user")));
         assert!(envs.iter().any(|(key, _)| key == "GIT_ASKPASS"));
+
+        // 验证凭证时预置 Basic 头：公共仓库也能真正校验 token。
+        assert_eq!(base64_encode(b"user:token"), "dXNlcjp0b2tlbg==");
+        let mut forced = Command::new("git");
+        apply_credential(
+            &mut forced,
+            Some(&AskpassCredential {
+                username: "user".into(),
+                password: "token".into(),
+            }),
+        );
+        apply_basic_auth(
+            &mut forced,
+            Some(&AskpassCredential {
+                username: "user".into(),
+                password: "token".into(),
+            }),
+        );
+        let envs = env_of(&forced);
+        assert!(envs
+            .iter()
+            .any(|(key, value)| key == "GIT_CONFIG_COUNT" && value.as_deref() == Some("2")));
+        assert!(envs.iter().any(|(key, value)| key == "GIT_CONFIG_KEY_1"
+            && value.as_deref() == Some("http.extraHeader")));
+        assert!(envs.iter().any(|(key, value)| key == "GIT_CONFIG_VALUE_1"
+            && value.as_deref() == Some("Authorization: Basic dXNlcjp0b2tlbg==")));
     }
 
     #[test]

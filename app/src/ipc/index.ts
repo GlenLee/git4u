@@ -239,6 +239,15 @@ export async function closeSettingsWindow(): Promise<void> {
   if (isTauri) await invoke<void>("close_settings_window");
 }
 
+/** 用系统默认浏览器打开外部链接（仅 http / https）。 */
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauri) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke<void>("open_external_url", { url });
+}
+
 export async function notifySettingsChanged(repoId: string | null): Promise<void> {
   if (isTauri) await emit("g4u:settings-changed", { repoId });
 }

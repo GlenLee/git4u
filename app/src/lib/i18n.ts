@@ -699,7 +699,8 @@ const zh = {
   "settings.cred.passwordPlaceholderNew": "输入密码或 Access Token",
   "settings.cred.passwordPlaceholderEdit": "留空表示不修改",
   "settings.cred.tokenHint":
-    "GitHub / Gitee 等平台请使用 Personal Access Token 代替登录密码；GitHub 经典 Token 至少需要 repo 权限。",
+    "GitHub / Gitee 等平台请使用 Personal Access Token 代替登录密码；GitHub 经典 Token 至少需要 repo 权限。自建 GitLab / Gitea 在该站点的「用户设置 → 访问令牌」生成。",
+  "settings.cred.tokenLinks": "获取 Token：",
   "settings.cred.storage":
     "密文存入 Windows 凭据管理器 / macOS Keychain / Secret Service；本列表不保存密文。",
   "settings.cred.required": "地址和用户名不能为空",
@@ -1631,7 +1632,8 @@ const en: Messages = {
   "settings.cred.passwordPlaceholderNew": "Enter the password or access token",
   "settings.cred.passwordPlaceholderEdit": "Leave empty to keep it unchanged",
   "settings.cred.tokenHint":
-    "For GitHub/Gitee, use a personal access token instead of your login password; a classic GitHub token needs at least the repo scope.",
+    "For GitHub/Gitee, use a personal access token instead of your login password; a classic GitHub token needs at least the repo scope. On self-hosted GitLab/Gitea, create one under User Settings → Access Tokens.",
+  "settings.cred.tokenLinks": "Get a token:",
   "settings.cred.storage":
     "Secrets go to Windows Credential Manager / macOS Keychain / Secret Service; this list never stores them.",
   "settings.cred.required": "Address and username are required",

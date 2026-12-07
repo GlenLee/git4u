@@ -79,6 +79,7 @@ pub fn run() {
             g4u_server::commands::repo_merge_branch,
             g4u_server::commands::open_settings_window,
             g4u_server::commands::close_settings_window,
+            g4u_server::commands::open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Git4U");
