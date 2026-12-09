@@ -14,12 +14,12 @@ const FONT = "C\\\\:/Windows/Fonts/msyh.ttc";
 // [文件, 秒数, 静态字幕?]
 const shots = [
   ["promo/opening.png", 5, null],
-  ["promo/shots/1-dashboard.png", 5, "仓库总览：打开就知道状态"],
-  ["promo/shots/2-workspace.png", 5, "工作区：文件级暂存，提交前看得清"],
-  ["promo/shots/3-history.png", 5, "历史：提交图一眼看懂，还能撤销"],
-  ["promo/shots/4-branches.png", 5, "分支：本地、远程、标签一处看清"],
-  ["promo/shots/5-tools.png", 5, "工具：体检与密钥扫描，早发现"],
-  ["promo/shots/6-settings.png", 5, "设置：凭证进钥匙串，中英双语"],
+  ["promo/shots/1-dashboard.png", 5, "打开就知道，这个仓库现在怎么样"],
+  ["promo/shots/2-workspace.png", 5, "改了什么，勾一下，就提交这几处"],
+  ["promo/shots/3-history.png", 5, "提交历史清清楚楚，点错还能撤回来"],
+  ["promo/shots/4-branches.png", 5, "拉取、推送、切分支，不用背命令"],
+  ["promo/shots/5-tools.png", 5, "顺手做个体检：大文件、行尾、疑似密钥"],
+  ["promo/shots/6-settings.png", 5, "账号密码进系统钥匙串，下次不用再填"],
   ["promo/endcard.jpeg", 6, null],
 ];
 
