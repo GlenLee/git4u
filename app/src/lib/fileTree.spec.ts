@@ -63,6 +63,31 @@ describe("buildFileTree", () => {
     expect(collapsed.find((row) => row.node.name === "deploy.md")?.depth).toBe(1);
   });
 
+  it("joins single-child directory chains into one dotted row", () => {
+    const chain = [entry("a/b/c/file.ts"), entry("a/b/c/other.ts")];
+    const tree = buildFileTree(chain);
+    const dir = tree[0] as TreeDirNode;
+    expect(dir.name).toBe("a.b.c");
+    expect(dir.path).toBe("a/b/c");
+    expect(dir.fileCount).toBe(2);
+    expect(flattenTree(tree, () => false).map((row) => `${row.depth}:${row.node.name}`)).toEqual([
+      "0:a.b.c",
+      "1:file.ts",
+      "1:other.ts",
+    ]);
+    expect(pathsUnderDirectory(chain, "a/b/c")).toEqual([
+      "a/b/c/file.ts",
+      "a/b/c/other.ts",
+    ]);
+  });
+
+  it("stops merging where the directory branches", () => {
+    const tree = buildFileTree([entry("a/b/one.ts"), entry("a/c/three.ts")]);
+    expect(tree.map((node) => node.name)).toEqual(["a"]);
+    const a = tree[0] as TreeDirNode;
+    expect(a.children.map((node) => node.name)).toEqual(["b", "c"]);
+  });
+
   it("handles root-level files without a directory", () => {
     const tree = buildFileTree([entry("a.txt"), entry("b.txt")]);
     expect(tree.every((node) => node.kind === "file")).toBe(true);
@@ -97,6 +122,18 @@ describe("buildPathTree", () => {
       "src/nested/b.ts",
       "src/a.ts",
       "README.md",
+    ]);
+  });
+
+  it("joins single-child directory chains into one dotted row", () => {
+    const tree = buildPathTree(["a/b/c/d.ts", "a/b/c/e.ts"]);
+    const dir = tree[0] as PathNode;
+    expect(dir.name).toBe("a.b.c");
+    expect(dir.path).toBe("a/b/c");
+    expect(flattenPathTree(tree, () => false).map((row) => row.node.path)).toEqual([
+      "a/b/c",
+      "a/b/c/d.ts",
+      "a/b/c/e.ts",
     ]);
   });
 });
