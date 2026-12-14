@@ -605,7 +605,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
       <transition name="commit-slide">
         <aside v-if="store.commitOpen" class="commitpane commitpane-slide">
         <div class="panehead">
-          <b>Commit</b>
+          <b>{{ t("app.commit") }}</b>
           <span class="badge" :class="store.stagedCount ? 'b-green' : 'plain'">
             {{ t("workspace.willCommit", { n: store.stagedCount }) }}
           </span>

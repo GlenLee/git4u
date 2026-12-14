@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { NButton, NCheckbox, NInput, NPopconfirm, useMessage } from "naive-ui";
 import { api } from "@/ipc";
 import type { ActivityEntry } from "@/ipc/types";
-import { localeTag, t, type MessageKey } from "@/lib/i18n";
+import { errorTitle, localeTag, t, type MessageKey } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { useRepoStore } from "@/stores/repo";
 
@@ -62,6 +62,11 @@ const opKeys: Record<string, MessageKey> = {
 
 function opLabel(code: string): string {
   return opKeys[code] ? t(opKeys[code]) : code;
+}
+
+function errorText(entry: ActivityEntry): string {
+  if (entry.errorKind) return errorTitle(entry.errorKind) ?? t("common.operationFailed");
+  return t("common.operationFailed");
 }
 
 function repoLabel(entry: ActivityEntry): string {
@@ -179,7 +184,7 @@ onMounted(load);
           </n-button>
         </header>
 
-        <p v-if="entry.error" class="logerror">{{ t("logs.error") }}：{{ entry.error }}</p>
+        <p v-if="entry.error" class="logerror">{{ t("logs.error") }}：{{ errorText(entry) }}</p>
 
         <div v-if="entry.commands.length" class="commands">
           <div class="cmdlabel">{{ t("logs.commands") }}</div>

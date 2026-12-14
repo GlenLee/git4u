@@ -553,9 +553,13 @@ async function validateCredential(entry: CredentialEntry): Promise<void> {
   credMessage.value = t("settings.cred.validating");
   try {
     const result = await api.validateCredential(windowRepoId.value, entry.id);
-    credMessage.value = result.message;
-    if (result.ok) message.success(result.message);
-    else message.error(result.message, { duration: 7000 });
+    const text =
+      result.code === "ok"
+        ? t("settings.cred.validOk", { url: result.remote ?? entry.url })
+        : result.message;
+    credMessage.value = text;
+    if (result.ok) message.success(text);
+    else message.error(text, { duration: 7000 });
   } catch (error) {
     credMessage.value = "";
     report(error);
@@ -592,6 +596,11 @@ async function loadInfo(): Promise<void> {
   } catch (error) {
     infoError.value = errorText(error);
   }
+}
+
+function engineText(code: string | undefined): string {
+  if (!code) return t("common.loading");
+  return code === "systemGit" ? t("settings.about.engineValue") : code;
 }
 
 onMounted(async () => {
@@ -1225,7 +1234,7 @@ async function resetSection(): Promise<void> {
             <dt>Git</dt>
             <dd>{{ info?.gitVersion ?? t("common.loading") }}</dd>
             <dt>{{ t("settings.about.engine") }}</dt>
-            <dd>{{ info?.engine ?? t("common.loading") }}</dd>
+            <dd>{{ info?.engine ? engineText(info.engine) : t("common.loading") }}</dd>
             <dt>{{ t("settings.about.dataDir") }}</dt>
             <dd class="mono">{{ info?.appDataDir ?? t("common.loading") }}</dd>
           </dl>
@@ -1276,7 +1285,7 @@ async function resetSection(): Promise<void> {
         </n-radio-group>
 
         <label>{{ t("settings.cred.username") }}</label>
-        <n-input v-model:value="credForm.username" placeholder="zhangsan" />
+        <n-input v-model:value="credForm.username" :placeholder="t('settings.cred.usernamePlaceholder')" />
 
         <label>{{ t("settings.cred.password") }}</label>
         <n-input

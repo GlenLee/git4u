@@ -99,7 +99,7 @@ function onCloned(): void {
             </span>
           </div>
           <div v-else class="badgerow">
-            <span class="badge plain">⚠ {{ item.error || t("dashboard.relocate") }}</span>
+            <span class="badge plain">⚠ {{ t("dashboard.relocate") }}</span>
           </div>
 
           <template v-if="item.stats">

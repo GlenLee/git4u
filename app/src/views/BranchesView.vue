@@ -289,7 +289,7 @@ function fileLetter(change: string): string {
           <span v-if="branch.isCurrent" class="badge b-green">HEAD</span>
           <span v-if="branch.ahead" class="badge b-blue">↑ {{ branch.ahead }}</span>
           <span v-if="branch.behind" class="badge b-purple">↓ {{ branch.behind }}</span>
-          <span v-if="branch.gone" class="badge b-red">gone</span>
+          <span v-if="branch.gone" class="badge b-red">{{ t("branches.gone") }}</span>
           <button
             v-if="!branch.isCurrent"
             class="row-action"

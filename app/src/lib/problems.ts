@@ -4,7 +4,7 @@ import { useRouter } from "vue-router";
 import { openSettingsWindow } from "@/ipc";
 import type { G4uError, Suggestion } from "@/ipc/types";
 import { openConflictWizard } from "@/lib/conflictWizard";
-import { midStateLabel, t, type MessageKey } from "@/lib/i18n";
+import { actionLabel, errorTitle, midStateLabel, t, type MessageKey } from "@/lib/i18n";
 import { useRepoStore } from "@/stores/repo";
 
 export type ProblemRisk = "safe" | "caution" | "dangerous";
@@ -62,13 +62,8 @@ const KIND_REASONS: Record<string, MessageKey> = {
 
 /** 有些建议没有可点的前端动作，只展示白话提示。 */
 export function suggestionHint(suggestion: Suggestion, kind: string | null): string {
-  if (suggestion.action === "manual") {
-    if (kind === "checkoutConflict") return t("problem.hint.manual.checkoutConflict");
-    if (kind === "authFailed") return t("problem.hint.manual.ssh");
-    return t("problem.hint.manual");
-  }
   if (suggestion.action === "push.audit") return t("problem.hint.pushAudit");
-  return suggestion.label;
+  return actionLabel(suggestion.action, kind) ?? suggestion.label;
 }
 
 function firstLine(text: string): string {
@@ -117,7 +112,7 @@ export function describeError(error: unknown): ErrorDescription {
     const kind = shaped.kind ?? null;
     return {
       kind,
-      title: shaped.human || t("common.operationFailed"),
+      title: errorTitle(kind) || shaped.human || t("common.operationFailed"),
       reason: reasonFor(kind, causes),
       causes,
       cli: shaped.cliEquivalent ?? null,
