@@ -282,6 +282,10 @@ export interface CredentialInput {
 
 export interface CredentialValidation {
   ok: boolean;
+  /** Stable result code; `ok` currently. */
+  code: string;
+  /** Address actually probed, when validation reached the network. */
+  remote: string | null;
   message: string;
   status: string;
 }
@@ -391,6 +395,8 @@ export interface ActivityEntry {
   durationMs: number;
   commands: CommandTrace[];
   error: string | null;
+  /** Stable `ErrorKind` code for the failure, if any. */
+  errorKind?: string | null;
 }
 
 export interface RepoRefresh {

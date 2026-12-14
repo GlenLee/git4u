@@ -16,7 +16,7 @@ describe("problems", () => {
       cliEquivalent: "git fetch",
     });
     expect(description.kind).toBe("authFailed");
-    expect(description.title).toBe("远端认证失败");
+    expect(description.title).toBe("认证失败");
     expect(description.reason).toContain("凭证或 Token 过期");
     expect(description.causes).toEqual(["fatal: Authentication failed"]);
     expect(description.cli).toBe("git fetch");
@@ -52,7 +52,7 @@ describe("problems", () => {
     ).toContain("push audit");
     expect(
       suggestionHint({ label: "刷新后重试", risk: "safe", action: "repo.refresh" }, null),
-    ).toBe("刷新后重试");
+    ).toBe("Refresh status");
   });
 
   it("maps mid-states to copyable commands and a translated label", () => {

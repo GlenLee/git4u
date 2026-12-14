@@ -26,6 +26,26 @@ pub enum ErrorKind {
     Internal,
 }
 
+impl ErrorKind {
+    /// Stable code for the frontend; keep in sync with `error.title.*` keys.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotARepo => "notARepo",
+            Self::GitNotFound => "gitNotFound",
+            Self::NoSuchRepo => "noSuchRepo",
+            Self::IndexLocked => "indexLocked",
+            Self::IdentityMissing => "identityMissing",
+            Self::AuthFailed => "authFailed",
+            Self::CheckoutConflict => "checkoutConflict",
+            Self::MidStateBlocking => "midStateBlocking",
+            Self::NothingToCommit => "nothingToCommit",
+            Self::EmptyMessage => "emptyMessage",
+            Self::CommandFailed => "commandFailed",
+            Self::Internal => "internal",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Risk {
@@ -426,6 +446,10 @@ pub struct CredentialInput {
 #[serde(rename_all = "camelCase")]
 pub struct CredentialValidation {
     pub ok: bool,
+    /// Stable result code; `ok` currently, frontend supplies the localized text.
+    pub code: String,
+    /// Address actually probed, when validation reached the network.
+    pub remote: Option<String>,
     pub message: String,
     pub status: String,
 }
@@ -677,6 +701,9 @@ pub struct ActivityEntry {
     pub duration_ms: u64,
     pub commands: Vec<CommandTrace>,
     pub error: Option<String>,
+    /// Stable `ErrorKind` code for the failure, if any.
+    #[serde(default)]
+    pub error_kind: Option<String>,
 }
 
 // ---------------------------------------------------------------------------

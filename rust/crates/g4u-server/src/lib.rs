@@ -46,7 +46,10 @@ where
         let commands = finish_command_capture();
         let (success, error) = match &result {
             Ok(_) => (true, None),
-            Err(err) => (false, Some(err.human.clone())),
+            Err(err) => (
+                false,
+                Some((err.human.clone(), err.kind.code().to_string())),
+            ),
         };
         logger.record_activity(
             feature,

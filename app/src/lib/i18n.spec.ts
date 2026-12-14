@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { GITIGNORE_TEMPLATES } from "./gitignoreTemplates";
 import {
+  actionLabel,
   commitTypeLabel,
+  errorTitle,
   language,
   messageKeys,
   missingKeys,
@@ -40,5 +42,13 @@ describe("i18n", () => {
     setLanguage("en");
     expect(commitTypeLabel("feat")).toBe("New feature");
     expect(commitTypeLabel("custom")).toBe("custom");
+  });
+  it("localizes backend error and suggestion codes", () => {
+    expect(errorTitle("authFailed")).toBe("认证失败");
+    expect(errorTitle("unknown")).toBeNull();
+    setLanguage("en");
+    expect(errorTitle("authFailed")).toBe("Authentication failed");
+    expect(actionLabel("repo.refresh", "authFailed")).toBe("Refresh status");
+    expect(actionLabel("manual", "authFailed")).toContain("~/.ssh/config");
   });
 });

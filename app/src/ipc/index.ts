@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { t } from "@/lib/i18n";
+import { actionLabel, errorTitle, t } from "@/lib/i18n";
 import { mockBackend } from "./mock";
 import type {
   ActivityEntry,
@@ -214,7 +214,7 @@ export async function pickFolder(title?: string): Promise<string | null> {
   const selected = await openDialog({
     directory: true,
     multiple: false,
-    title: title ?? "选择 Git 仓库目录",
+    title: title ?? t("app.pickRepoTitle"),
   });
   return typeof selected === "string" ? selected : null;
 }
@@ -288,8 +288,11 @@ export async function onAiConfigChanged(
 export function errorText(error: unknown): string {
   if (error && typeof error === "object" && "human" in error) {
     const shaped = error as G4uError;
-    const human = shaped.human || t("common.operationFailed");
-    const suggestions = (shaped.suggestions ?? []).map((item) => item.label).filter(Boolean);
+    const kind = shaped.kind ?? null;
+    const human = errorTitle(kind) || shaped.human || t("common.operationFailed");
+    const suggestions = (shaped.suggestions ?? [])
+      .map((item) => actionLabel(item.action, kind) ?? item.label)
+      .filter(Boolean);
     return suggestions.length
       ? `${human}${t("common.suggestions", { items: suggestions.join(t("common.suggestionSeparator")) })}`
       : human;

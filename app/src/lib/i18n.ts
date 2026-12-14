@@ -59,6 +59,11 @@ const zh = {
   "app.openRepo": "＋ 打开仓库",
   "app.openLocalRepo": "＋ 打开本地仓库",
   "app.importRepo": "⇢ 从 URL 导入",
+  "app.pickRepoTitle": "选择 Git 仓库目录",
+  "app.commit": "提交",
+  "app.fetch": "Fetch",
+  "app.pull": "Pull",
+  "app.push": "Push",
 
   "import.title": "从 URL 导入仓库",
   "import.url": "仓库地址",
@@ -120,6 +125,7 @@ const zh = {
   "problem.action.retry": "重新检测",
   "problem.action.updateCredential": "更新凭证",
   "problem.action.openConflictWizard": "打开冲突向导",
+  "problem.action.pushAudit": "查看审计",
   "problem.hint.manual": "按上面的原因手动处理后，再刷新重试。",
   "problem.hint.manual.checkoutConflict": "先提交或搁置（stash）本地改动，再切换分支。",
   "problem.hint.manual.ssh": "如果使用 SSH，请检查 ~/.ssh/config 与密钥权限。",
@@ -147,6 +153,19 @@ const zh = {
   "problem.midState.abort": "或中止本次操作",
   "problem.midState.status": "查看当前进度",
 
+  "error.title.notARepo": "不是 Git 仓库",
+  "error.title.gitNotFound": "未找到 Git",
+  "error.title.noSuchRepo": "仓库不可用",
+  "error.title.indexLocked": "仓库被锁定",
+  "error.title.identityMissing": "未配置提交者身份",
+  "error.title.authFailed": "认证失败",
+  "error.title.checkoutConflict": "工作区有未提交改动",
+  "error.title.midStateBlocking": "操作尚未完成",
+  "error.title.nothingToCommit": "没有可提交的改动",
+  "error.title.emptyMessage": "提交信息为空",
+  "error.title.commandFailed": "Git4U 无法完成操作",
+  "error.title.internal": "Git4U 内部错误",
+
   "audit.title": "推送前审计",
   "audit.branch": "分支",
   "audit.upstream": "上游",
@@ -155,6 +174,15 @@ const zh = {
   "audit.passed": "审计通过，可以直接推送。",
   "audit.pushAnyway": "仍然推送",
   "audit.push": "推送",
+  "audit.behind": "本地落后远端 {n} 个提交，请先 Pull。",
+  "audit.protected": "{branch} 命中保护分支规则，推送需要二次确认。",
+  "audit.largeFile": "{path} 体积为 {size}，推送前请确认。",
+  "audit.secret.privateKey": "检测到疑似私钥，具体值已隐藏。",
+  "audit.secret.awsKey": "检测到疑似 AWS 密钥，具体值已隐藏。",
+  "audit.secret.githubToken": "检测到疑似 GitHub Token，具体值已隐藏。",
+  "audit.secret.slackToken": "检测到疑似 Slack Token，具体值已隐藏。",
+  "audit.secret.secretAssignment": "检测到疑似密钥赋值，具体值已隐藏。",
+  "audit.secretGeneric": "检测到疑似密钥，具体值已隐藏。",
 
   "dashboard.repos": "仓库",
   "dashboard.totals": "合计 {size} · 未提交 {n} 个文件",
@@ -675,6 +703,7 @@ const zh = {
   "settings.cred.url": "地址匹配",
   "settings.cred.mode": "模式",
   "settings.cred.username": "用户名",
+  "settings.cred.usernamePlaceholder": "例如 zhangsan",
   "settings.cred.lastUsed": "最近使用",
   "settings.cred.status": "状态",
   "settings.cred.modeToken": "Access Token",
@@ -689,6 +718,7 @@ const zh = {
     "匹配顺序：路径最长的条目优先；未命中时透传系统 credential helper。仅单次命令注入，不写 `.gitconfig`。",
   "settings.cred.validateNoRepo": "先打开一个仓库，再验证连接",
   "settings.cred.validating": "验证中…",
+  "settings.cred.validOk": "验证通过（只读 ls-remote 探测 {url}）。",
   "settings.cred.titleNew": "新增凭证",
   "settings.cred.titleEdit": "编辑凭证",
   "settings.cred.urlLabel": "地址匹配（scheme://host[:port][/path]）",
@@ -805,6 +835,7 @@ const zh = {
   "logs.op.cleanupBackups": "清理备份引用",
 
   "settings.about.engine": "Git 引擎",
+  "settings.about.engineValue": "系统 git CLI",
   "settings.about.dataDir": "数据目录",
   "settings.about.note":
     "Git4U 使用系统 git CLI 读写仓库；数据目录保存仓库列表与设置。",
@@ -966,6 +997,11 @@ const en: Messages = {
   "app.openRepo": "＋ Open repo",
   "app.openLocalRepo": "＋ Open local repo",
   "app.importRepo": "⇢ Import from URL",
+  "app.pickRepoTitle": "Select Git repository folder",
+  "app.commit": "Commit",
+  "app.fetch": "Fetch",
+  "app.pull": "Pull",
+  "app.push": "Push",
 
   "import.title": "Import repository from URL",
   "import.url": "Repository URL",
@@ -1028,6 +1064,7 @@ const en: Messages = {
   "problem.action.retry": "Recheck",
   "problem.action.updateCredential": "Update credential",
   "problem.action.openConflictWizard": "Open conflict wizard",
+  "problem.action.pushAudit": "Open audit",
   "problem.hint.manual": "Fix the cause above manually, then refresh and try again.",
   "problem.hint.manual.checkoutConflict":
     "Commit or stash your local changes before switching branches.",
@@ -1061,6 +1098,19 @@ const en: Messages = {
   "problem.midState.abort": "To abort",
   "problem.midState.status": "Check progress",
 
+  "error.title.notARepo": "Not a Git repository",
+  "error.title.gitNotFound": "Git not found",
+  "error.title.noSuchRepo": "Repository unavailable",
+  "error.title.indexLocked": "Repository locked",
+  "error.title.identityMissing": "Committer identity missing",
+  "error.title.authFailed": "Authentication failed",
+  "error.title.checkoutConflict": "Uncommitted changes",
+  "error.title.midStateBlocking": "Operation in progress",
+  "error.title.nothingToCommit": "Nothing to commit",
+  "error.title.emptyMessage": "Empty commit message",
+  "error.title.commandFailed": "Git4U could not complete the operation",
+  "error.title.internal": "Git4U internal error",
+
   "audit.title": "Pre-push audit",
   "audit.branch": "Branch",
   "audit.upstream": "upstream",
@@ -1069,6 +1119,15 @@ const en: Messages = {
   "audit.passed": "Audit passed, ready to push.",
   "audit.pushAnyway": "Push anyway",
   "audit.push": "Push",
+  "audit.behind": "Local branch is {n} commits behind the remote. Pull first.",
+  "audit.protected": "{branch} matches a protected branch rule; pushing needs confirmation.",
+  "audit.largeFile": "{path} is {size}; confirm before pushing.",
+  "audit.secret.privateKey": "A possible private key was detected; the value is hidden.",
+  "audit.secret.awsKey": "A possible AWS key was detected; the value is hidden.",
+  "audit.secret.githubToken": "A possible GitHub token was detected; the value is hidden.",
+  "audit.secret.slackToken": "A possible Slack token was detected; the value is hidden.",
+  "audit.secret.secretAssignment": "A possible secret assignment was detected; the value is hidden.",
+  "audit.secretGeneric": "A possible secret was detected; the value is hidden.",
 
   "dashboard.repos": "Repositories",
   "dashboard.totals": "Total {size} · {n} uncommitted",
@@ -1607,6 +1666,7 @@ const en: Messages = {
   "settings.cred.url": "Address match",
   "settings.cred.mode": "Mode",
   "settings.cred.username": "Username",
+  "settings.cred.usernamePlaceholder": "e.g. zhangsan",
   "settings.cred.lastUsed": "Last used",
   "settings.cred.status": "Status",
   "settings.cred.modeToken": "Access token",
@@ -1621,6 +1681,7 @@ const en: Messages = {
     "Longest path wins; misses fall through to the system credential helper. Injected per command, never written to `.gitconfig`.",
   "settings.cred.validateNoRepo": "Open a repository before validating the connection",
   "settings.cred.validating": "Validating…",
+  "settings.cred.validOk": "Validated with a read-only ls-remote probe of {url}.",
   "settings.cred.titleNew": "Add credential",
   "settings.cred.titleEdit": "Edit credential",
   "settings.cred.urlLabel": "Address match (scheme://host[:port][/path])",
@@ -1740,6 +1801,7 @@ const en: Messages = {
   "logs.op.cleanupBackups": "Clean backup refs",
 
   "settings.about.engine": "Git engine",
+  "settings.about.engineValue": "System git CLI",
   "settings.about.dataDir": "Data directory",
   "settings.about.note":
     "Git4U uses the system git CLI to read and write repositories; the data directory holds the repository list and settings.",
@@ -1909,6 +1971,47 @@ const COMMIT_TYPE_LABELS: Record<string, MessageKey> = {
 export function commitTypeLabel(name: string): string {
   const key = COMMIT_TYPE_LABELS[name.trim().toLowerCase()];
   return key ? t(key) : name.trim();
+}
+
+const ERROR_TITLES: Record<string, MessageKey> = {
+  notARepo: "error.title.notARepo",
+  gitNotFound: "error.title.gitNotFound",
+  noSuchRepo: "error.title.noSuchRepo",
+  indexLocked: "error.title.indexLocked",
+  identityMissing: "error.title.identityMissing",
+  authFailed: "error.title.authFailed",
+  checkoutConflict: "error.title.checkoutConflict",
+  midStateBlocking: "error.title.midStateBlocking",
+  nothingToCommit: "error.title.nothingToCommit",
+  emptyMessage: "error.title.emptyMessage",
+  commandFailed: "error.title.commandFailed",
+  internal: "error.title.internal",
+};
+
+/** 后端 ErrorKind 的本地化标题；未知 kind 返回 null，由调用方回退。 */
+export function errorTitle(kind: string | null): string | null {
+  const key = kind ? ERROR_TITLES[kind] : undefined;
+  return key ? t(key) : null;
+}
+
+const ACTION_LABELS: Record<string, MessageKey> = {
+  "repo.refresh": "problem.action.refresh",
+  "repo.pick": "problem.action.pick",
+  "app.retry": "problem.action.retry",
+  "credentials.update": "problem.action.updateCredential",
+  "conflict.wizard": "problem.action.openConflictWizard",
+  "push.audit": "problem.action.pushAudit",
+};
+
+/** 后端建议的本地化文案；未知 action 返回 null，由调用方回退。 */
+export function actionLabel(action: string, kind: string | null): string | null {
+  if (action === "manual") {
+    if (kind === "checkoutConflict") return t("problem.hint.manual.checkoutConflict");
+    if (kind === "authFailed") return t("problem.hint.manual.ssh");
+    return t("problem.hint.manual");
+  }
+  const key = ACTION_LABELS[action];
+  return key ? t(key) : null;
 }
 
 export function t(key: MessageKey, params?: Record<string, string | number>): string {

@@ -56,7 +56,7 @@ pnpm --dir app dev               # http://localhost:1420
 
 ```bash
 cargo test --manifest-path rust/Cargo.toml --workspace   # 31 项通过，1 项钥匙串用例按需跳过
-pnpm --dir app test              # 10 个测试文件 / 55 个前端测试
+pnpm --dir app test              # 10 个测试文件 / 56 个前端测试
 pnpm --dir app build             # vue-tsc + Vite 生产构建
 pnpm --dir app tauri build --debug --no-bundle
 ```
@@ -149,7 +149,7 @@ pnpm --dir app tauri build --debug --no-bundle
 | 网络代理 | 基础实现 | 统一代理列表 + 仓库级直连 / 指定代理；通过环境变量注入，不写 `.gitconfig` |
 | 账户与凭证 | 基础实现 | 地址级 HTTPS 匹配 + Keychain + askpass 单次注入；认证失败可直达凭证，仓库显式绑定与 OAuth 未接 |
 | 工具页 | 只读诊断 + 安全恢复 | 体检、大文件、备份、ignore、EOL、对象、fsck、reflog、锁、环境、密钥扫描均已接入；移动分支、锁删除、gc、未跟踪清理需要安全层支持 |
-| 国际化 | 简体中文 / English | 前端文案已覆盖；后端错误文案仍为中文 |
+| 国际化 | 简体中文 / English | 界面、错误标题与建议已覆盖；后端原始错误详情和部分数据仍为中文 |
 | 问题处理 | 统一问题抽屉 | 中间态命令指引、错误建议动作、认证失败直达凭证、冲突向导入口已接；冲突与错误来源的进一步联动待补 |
 | CI / CSP | 未接 / 开发期关闭 | 无 CI、无差分测试；CSP 为 `null`，生产前必须收紧 |
 | 发行 | 脚本发布 | `node scripts/release.mjs x.y.z` 改版本、构建安装包、打标签、推送并（装有 gh 时）创建 GitHub Release；自动更新和代码签名未接 |
@@ -157,7 +157,7 @@ pnpm --dir app tauri build --debug --no-bundle
 ## 后续
 
 - **安全层**：接入统一 Precheck（脏工作区 / 中间态 / 保护分支），把备份引用、Journal 和 Undo 扩展到 reset、删分支、stash、push；补齐 CI、黄金仓库差分测试、IPC 契约测试，收紧 CSP 并清理进程。
-- **日常操作**：hunk / 行级暂存、Discard、完整提交前检查、远程分支检出、安全删分支、手动合并入口、基本 Tag 和后端错误 i18n。
+- **日常操作**：hunk / 行级暂存、Discard、完整提交前检查、远程分支检出、安全删分支、手动合并入口、基本 Tag 和后端原始错误详情 i18n。
 - **冲突与中间态**：冲突向导的逐块引导与直接编辑、bisect 收尾，以及更多冲突来源的前置分流。
 - **AI 收敛**：把 API Key 迁入系统钥匙串或等价的安全存储；继续坚持默认关闭、点击才发送，并明确展示发送范围。
 

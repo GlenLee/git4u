@@ -438,7 +438,7 @@ export const mockBackend = {
     return {
       appVersion: "0.1.0",
       gitVersion: "2.55.0",
-      engine: "系统 git CLI",
+      engine: "systemGit",
       appDataDir: "浏览器预览（无本地数据目录）",
     };
   },
@@ -849,7 +849,13 @@ export const mockBackend = {
         ? { ...entry, status: "ok", lastUsed: Math.floor(Date.now() / 1000) }
         : entry,
     );
-    return { ok: true, message: "验证通过（演示数据）。", status: "ok" };
+    return {
+      ok: true,
+      code: "ok",
+      remote: "https://example.com/team/repo.git",
+      message: "验证通过（演示数据）。",
+      status: "ok",
+    };
   },
   async saveProxy(input: ProxyInput): Promise<ProxyEntry[]> {
     const entry: ProxyEntry = {

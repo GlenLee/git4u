@@ -5,10 +5,10 @@ import { NButton, NModal, NPopconfirm, useMessage } from "naive-ui";
 import DashboardView from "@/views/DashboardView.vue";
 import ImportRepoModal from "@/components/ImportRepoModal.vue";
 import { isTauri, onAiConfigChanged, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
-import type { PushAuditReport } from "@/ipc/types";
+import type { AuditFinding, PushAuditReport } from "@/ipc/types";
 import { applyAiConfig } from "@/lib/ai";
 import { openConflictWizard } from "@/lib/conflictWizard";
-import { midStateLabel, t } from "@/lib/i18n";
+import { midStateLabel, t, type MessageKey } from "@/lib/i18n";
 import { openProblems, problemCount, useProblemReporter } from "@/lib/problems";
 import { useRepoStore, useUiStore } from "@/stores/repo";
 
@@ -45,6 +45,27 @@ const auditOpen = ref(false);
 const importOpen = ref(false);
 const auditReport = ref<PushAuditReport | null>(null);
 const auditHasBlockers = computed(() => (auditReport.value?.blockers.length ?? 0) > 0);
+
+const SECRET_AUDIT_KEYS: Record<string, MessageKey> = {
+  privateKey: "audit.secret.privateKey",
+  awsKey: "audit.secret.awsKey",
+  githubToken: "audit.secret.githubToken",
+  slackToken: "audit.secret.slackToken",
+  secretAssignment: "audit.secret.secretAssignment",
+};
+
+function auditText(item: AuditFinding): string {
+  const report = auditReport.value;
+  if (item.kind === "behind") return t("audit.behind", { n: report?.behind ?? 0 });
+  if (item.kind === "protectedBranch") {
+    return t("audit.protected", { branch: report?.branch ?? "" });
+  }
+  if (item.kind === "largeFile") {
+    return t("audit.largeFile", { path: item.path ?? "", size: item.detail });
+  }
+  const key = SECRET_AUDIT_KEYS[item.kind];
+  return key ? t(key) : item.detail;
+}
 
 
 async function syncAction(label: string, action: () => Promise<void>): Promise<boolean> {
@@ -358,12 +379,12 @@ async function removeRepo(id: string): Promise<void> {
       </n-button>
       <template v-if="repo.activeRepo">
         <n-button size="small" quaternary @click="toggleCommit">
-          Commit<span v-if="repo.stagedCount" class="n">{{ repo.stagedCount }}</span>
+          {{ t("app.commit") }}<span v-if="repo.stagedCount" class="n">{{ repo.stagedCount }}</span>
         </n-button>
-        <n-button size="small" quaternary :disabled="syncBusy" @click="doFetch">Fetch</n-button>
-        <n-button size="small" quaternary :disabled="syncBusy" @click="doPull">Pull</n-button>
+        <n-button size="small" quaternary :disabled="syncBusy" @click="doFetch">{{ t("app.fetch") }}</n-button>
+        <n-button size="small" quaternary :disabled="syncBusy" @click="doPull">{{ t("app.pull") }}</n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doPush">
-          Push<span v-if="repo.activeRepo?.ahead" class="n">{{ repo.activeRepo.ahead }}</span>
+          {{ t("app.push") }}<span v-if="repo.activeRepo?.ahead" class="n">{{ repo.activeRepo.ahead }}</span>
         </n-button>
       </template>
       <n-button size="small" quaternary :title="ui.isDark ? t('app.toLight') : t('app.toDark')" @click="ui.toggle()">
@@ -498,8 +519,8 @@ async function removeRepo(id: string): Promise<void> {
           <b>{{ t("audit.needsConfirm") }}</b>
           <ul>
             <li v-for="(item, index) in auditReport.blockers" :key="`b${index}`">
-              {{ item.detail }}
-              <span v-if="item.path" class="faint"> · {{ item.path }}</span>
+              {{ auditText(item) }}
+              <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
             </li>
           </ul>
         </div>
@@ -508,8 +529,8 @@ async function removeRepo(id: string): Promise<void> {
           <b>{{ t("audit.warnings") }}</b>
           <ul>
             <li v-for="(item, index) in auditReport.warnings" :key="`w${index}`">
-              {{ item.detail }}
-              <span v-if="item.path" class="faint"> · {{ item.path }}</span>
+              {{ auditText(item) }}
+              <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
             </li>
           </ul>
         </div>

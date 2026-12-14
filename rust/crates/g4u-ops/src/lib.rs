@@ -144,8 +144,12 @@ impl RepoService {
         duration_ms: u64,
         commands: Vec<CommandTrace>,
         success: bool,
-        error: Option<String>,
+        error: Option<(String, String)>,
     ) {
+        let (error, error_kind) = match error {
+            Some((human, kind)) => (Some(human), Some(kind)),
+            None => (None, None),
+        };
         let repo_path = repo.as_ref().and_then(|id| {
             let paths = self.paths.lock().unwrap();
             paths
@@ -162,6 +166,7 @@ impl RepoService {
             duration_ms,
             commands,
             error,
+            error_kind,
         };
         let Ok(line) = serde_json::to_string(&entry) else {
             return;
@@ -449,7 +454,7 @@ impl RepoService {
         AppInfo {
             app_version: app_version.into(),
             git_version: git_version(),
-            engine: "系统 git CLI".into(),
+            engine: "systemGit".into(),
             app_data_dir: self.state_dir.to_string_lossy().into_owned(),
         }
     }
@@ -674,6 +679,8 @@ impl RepoService {
                 self.credentials.mark_used(id);
                 Ok(CredentialValidation {
                     ok: true,
+                    code: "ok".into(),
+                    remote: Some(probe_url.clone()),
                     message: format!("验证通过（只读 ls-remote 探测 {probe_url}）。"),
                     status: "ok".into(),
                 })
@@ -2103,7 +2110,7 @@ mod tests {
 
         let info = service.app_info("0.1.0");
         assert_eq!(info.app_version, "0.1.0");
-        assert_eq!(info.engine, "系统 git CLI");
+        assert_eq!(info.engine, "systemGit");
         assert!(!info.git_version.is_empty());
         assert!(!info.app_data_dir.is_empty());
 

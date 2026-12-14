@@ -56,7 +56,7 @@ pnpm --dir app dev               # http://localhost:1420
 
 ```bash
 cargo test --manifest-path rust/Cargo.toml --workspace   # 31 passed, 1 keychain test skipped as needed
-pnpm --dir app test              # 10 test files / 55 frontend tests
+pnpm --dir app test              # 10 test files / 56 frontend tests
 pnpm --dir app build             # vue-tsc + Vite production build
 pnpm --dir app tauri build --debug --no-bundle
 ```
@@ -149,7 +149,7 @@ pnpm --dir app tauri build --debug --no-bundle
 | Proxy | Basic implementation | One proxy list plus per-repo direct / specific proxy; injected through environment variables, never written to `.gitconfig` |
 | Credentials | Basic implementation | Per-address HTTPS matching + Keychain + one-time askpass injection; auth failures jump to credentials, while explicit repo binding and OAuth are not wired |
 | Tools | Read-only diagnostics + safe recovery | Checkup, large files, backups, ignore, EOL, objects, fsck, reflog, locks, environment, and secret scan are wired; moving branches, deleting locks, gc, and untracked cleanup need the safety layer |
-| i18n | Simplified Chinese / English | Frontend copy is covered; backend error text is still Chinese |
+| i18n | Simplified Chinese / English | UI, error titles, and suggestions are covered; raw backend details and some data remain Chinese |
 | Problem handling | Unified problem drawer | Mid-state command guidance, error suggestions, auth-failure credential jump, and the conflict-wizard entry are wired; deeper linking between conflicts and error sources is still pending |
 | CI / CSP | Not wired / disabled in development | No CI, no differential tests; CSP is `null` and must be tightened before release |
 | Release | Scripted | `node scripts/release.mjs x.y.z` bumps the version, builds installers, tags, pushes, and creates a GitHub Release when `gh` is installed; auto-update and code signing are not wired |
@@ -157,7 +157,7 @@ pnpm --dir app tauri build --debug --no-bundle
 ## Next
 
 - **Safety layer**: wire the unified Precheck (dirty worktree / mid-state / protected branches), extend backup refs, Journal, and Undo to reset, branch delete, stash, and push; add CI, golden-repo differential tests, and IPC contract tests; tighten CSP and clean up processes.
-- **Daily operations**: hunk / line staging, discard, fuller pre-commit checks, remote branch checkout, safe branch delete, manual merge UI, basic tags, and backend error i18n.
+- **Daily operations**: hunk / line staging, discard, fuller pre-commit checks, remote branch checkout, safe branch delete, manual merge UI, basic tags, and i18n for raw backend error details.
 - **Conflicts and mid-state**: guided block editing and direct result editing in the wizard, bisect finish, and earlier routing for more conflict sources.
 - **AI**: move the API key into the OS keychain or equivalent secure storage; keep it off by default, send only on explicit action, and show exactly what is sent.
 
