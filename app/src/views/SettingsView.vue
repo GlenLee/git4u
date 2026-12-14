@@ -25,6 +25,7 @@ import { api, closeSettingsWindow, errorText, isTauri, notifySettingsChanged, on
   SettingsView,
 } from "@/ipc/types";
 import {
+  AI_ENDPOINT_PLACEHOLDERS,
   clearAiConfig,
   defaultSystemPrompt,
   loadAiConfig,
@@ -138,20 +139,7 @@ const aiStyleOptions = computed(() => [
   { label: t("settings.ai.style.custom"), value: "custom" },
 ]);
 
-const aiEndpointPlaceholder = computed(() => {
-  switch (ai.value.apiStyle) {
-    case "responses":
-      return "https://api.openai.com/v1";
-    case "anthropic":
-      return "https://api.anthropic.com/v1";
-    case "gemini":
-      return "https://generativelanguage.googleapis.com/v1beta";
-    case "custom":
-      return "https://example.com/v1/chat/completions";
-    default:
-      return "https://api.xiaomimimo.com/v1";
-  }
-});
+const aiEndpointPlaceholder = computed(() => AI_ENDPOINT_PLACEHOLDERS[ai.value.apiStyle]);
 
 function aiFormConfig(): AiConfig {
   return {
