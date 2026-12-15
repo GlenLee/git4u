@@ -49,6 +49,7 @@ export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in
 interface Backend {
   info(): Promise<AppInfo>;
   list(): Promise<RepoSummary[]>;
+  summary(id: string): Promise<RepoSummary>;
   open(path: string): Promise<RepoSummary>;
   clone(url: string, dest: string): Promise<RepoSummary>;
   remove(id: string): Promise<void>;
@@ -126,6 +127,7 @@ interface Backend {
 const tauriBackend: Backend = {
   info: () => invoke<AppInfo>("app_info"),
   list: () => invoke<RepoSummary[]>("repo_list"),
+  summary: (repoId) => invoke<RepoSummary>("repo_summary", { repoId }),
   open: (path) => invoke<RepoSummary>("repo_open", { path }),
   clone: (url, dest) => invoke<RepoSummary>("repo_clone", { url, dest }),
   remove: (repoId) => invoke<void>("repo_remove", { repoId }),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { NButton, NModal, NPopconfirm, useMessage } from "naive-ui";
+import { NButton, NDropdown, NModal, NPopconfirm, useMessage } from "naive-ui";
 import DashboardView from "@/views/DashboardView.vue";
 import ImportRepoModal from "@/components/ImportRepoModal.vue";
 import { isTauri, onAiConfigChanged, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
@@ -27,6 +27,12 @@ const showDashboard = computed(
 );
 const workspaceCount = computed(() => repo.stagedCount + repo.unstagedCount);
 const branchCount = computed(() => repo.localBranches.length);
+const branchOptions = computed(() =>
+  repo.localBranches.map((branch) => ({
+    key: branch.fullName,
+    label: `${branch.isCurrent ? "✓ " : ""}${branch.name}`,
+  })),
+);
 const rescueLabel = computed(() => {
   if (problemCount.value) return t("problem.count", { n: problemCount.value });
   if (repo.status?.midState) return midStateLabel(repo.status.midState);
@@ -101,6 +107,14 @@ async function toggleCommit(): Promise<void> {
   }
   if (route.path !== "/workspace") await router.push("/workspace");
   repo.commitOpen = true;
+}
+
+async function pickBranch(key: string | number): Promise<void> {
+  const branch = repo.localBranches.find((b) => b.fullName === key);
+  if (!branch || branch.isCurrent) return;
+  await syncAction(t("branches.checkedOut", { name: branch.name }), () =>
+    repo.checkout(branch.name),
+  );
 }
 
 async function doPush(): Promise<void> {
@@ -235,6 +249,7 @@ onBeforeUnmount(() => {
 function dotClass(id: string): string {
   const summary = repo.repos.find((r) => r.id === id);
   if (!summary || !summary.valid) return "gray";
+  if (!summary.stats) return "gray";
   if (summary.conflicts > 0) return "r";
   if (summary.midState) return "y";
   if (summary.staged + summary.unstaged > 0) return "y";
@@ -289,14 +304,20 @@ async function removeRepo(id: string): Promise<void> {
 
       <template v-if="repo.activeRepo">
         <span class="badge b-blue" :title="repo.activeRepo.path">{{ repo.activeRepo.name }}</span>
-        <button
-          type="button"
-          class="badge b-green branch-chip"
-          :title="t('nav.branchChipTitle')"
-          @click="router.push('/branches')"
+        <n-dropdown
+          trigger="click"
+          placement="bottom-start"
+          :options="branchOptions"
+          @select="pickBranch"
         >
-          ⎇ {{ repo.currentBranch || t("nav.detachedHead") }} ▾
-        </button>
+          <button
+            type="button"
+            class="badge b-green branch-chip"
+            :title="t('nav.branchChipTitle')"
+          >
+            ⎇ {{ repo.currentBranch || t("nav.detachedHead") }} ▾
+          </button>
+        </n-dropdown>
         <span v-if="repo.activeRepo.ahead" class="badge b-blue">↑ {{ repo.activeRepo.ahead }}</span>
         <span v-if="repo.activeRepo.behind" class="badge b-purple">↓ {{ repo.activeRepo.behind }}</span>
         <span v-if="repo.status?.midState" class="badge b-yellow">⟳ {{ midStateLabel(repo.status.midState) }}</span>

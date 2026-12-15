@@ -241,6 +241,8 @@ export const useRepoStore = defineStore("repo", () => {
     hydrating.value = true;
     try {
       repos.value = await api.list();
+      // 列表先渲染，各仓库的 head/status/stats 在后台补齐。
+      void refreshSummaries();
       if (!activeId.value && repos.value.length > 0) {
         const first = repos.value.find((r) => r.valid);
         if (first) {
@@ -276,6 +278,27 @@ export const useRepoStore = defineStore("repo", () => {
     activeId.value = summary.id;
     await refreshAll(true);
     await loadSettings();
+  }
+
+  /** 列表先出，摘要逐个补；并发 3，避免一次拉起几十个 git 进程。 */
+  async function refreshSummaries(): Promise<void> {
+    const ids = repos.value.map((r) => r.id);
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      while (cursor < ids.length) {
+        const id = ids[cursor++];
+        // 活动仓库由 refreshAll/refreshStatus 维护，别让慢摘要覆盖新状态。
+        if (id === activeId.value && status.value) continue;
+        try {
+          const next = await api.summary(id);
+          const at = repos.value.findIndex((r) => r.id === id);
+          if (at >= 0) repos.value[at] = next;
+        } catch {
+          // 单个仓库读取失败不影响其余列表项。
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, ids.length) }, worker));
   }
 
   async function activate(id: string, record = true): Promise<void> {

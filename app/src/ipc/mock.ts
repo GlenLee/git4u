@@ -445,6 +445,9 @@ export const mockBackend = {
   async list(): Promise<RepoSummary[]> {
     return [...clonedRepos.map((repo) => ({ ...repo })), summary()];
   },
+  async summary(id: string): Promise<RepoSummary> {
+    return (await this.list()).find((repo) => repo.id === id) ?? summary();
+  },
   async open(path: string): Promise<RepoSummary> {
     void path;
     return summary();

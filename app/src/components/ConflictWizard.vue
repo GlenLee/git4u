@@ -9,6 +9,7 @@ import type {
   ResolveMode,
 } from "@/ipc/types";
 import { closeConflictWizard, wizardOpen } from "@/lib/conflictWizard";
+import { loadAiConfig, mergeConflictWithAi } from "@/lib/ai";
 import { t } from "@/lib/i18n";
 import { relativeTime } from "@/lib/format";
 import { useProblemReporter } from "@/lib/problems";
@@ -40,6 +41,10 @@ const check = ref<{
 } | null>(null);
 const commitMessage = ref("");
 const showAll = ref(false);
+/** AI 合并结果（可编辑）；selection === "content" 时生效。 */
+const aiText = ref<string | null>(null);
+const aiBusy = ref(false);
+const aiReady = ref(false);
 
 // 弹窗确认（discard 级）与打字确认（批量 / 放弃）。
 const discardModal = ref<{ show: boolean; warn: string; action: (() => Promise<void>) | null }>({
@@ -137,8 +142,10 @@ async function load(): Promise<void> {
     doneSet.value = new Set();
     selection.value = null;
     bothAsk.value = false;
+    aiText.value = null;
     currentPath.value = allPaths.value[0] ?? null;
     commitMessage.value = defaultCommitMessage();
+    aiReady.value = !!loadAiConfig();
     // 没有待解决文件但仍在中间态（如 rebase 暂停等确认）：直接进收尾。
     step.value = allPaths.value.length === 0 ? "s5" : "s1";
   } catch (error) {
@@ -187,6 +194,7 @@ function openFile(path: string): void {
   currentPath.value = path;
   selection.value = null;
   bothAsk.value = false;
+  aiText.value = null;
   step.value = "s3";
   void loadSides(path);
 }
@@ -200,6 +208,38 @@ async function loadSides(path: string): Promise<void> {
     sidesCache.value = next;
   } catch (error) {
     report(error);
+  }
+}
+
+/** AI 合并只适用于未截断的文本冲突。 */
+const canAiMerge = computed(() => {
+  const entry = currentEntry.value;
+  const sides = currentSides.value;
+  return (
+    aiReady.value &&
+    !!entry &&
+    entry.kind !== "binary" &&
+    !!sides &&
+    !sides.binary &&
+    !sides.truncated
+  );
+});
+
+async function runAiMerge(): Promise<void> {
+  const path = currentPath.value;
+  if (!path || aiBusy.value) return;
+  await loadSides(path);
+  const sides = sidesCache.value.get(path);
+  if (!sides) return;
+  aiBusy.value = true;
+  try {
+    aiText.value = await mergeConflictWithAi(path, sides);
+    selection.value = "content";
+    bothAsk.value = false;
+  } catch (error) {
+    report(error);
+  } finally {
+    aiBusy.value = false;
   }
 }
 
@@ -286,6 +326,8 @@ const previewText = computed(() => {
       return joinText(ours, theirs);
     case "bothTheirsFirst":
       return joinText(theirs, ours);
+    case "content":
+      return aiText.value ?? "";
     default:
       return "";
   }
@@ -332,6 +374,7 @@ const previewLines = computed(() => {
 const canConfirm = computed(() => {
   if (!selection.value) return false;
   if (selection.value === "delete") return true;
+  if (selection.value === "content" && !(aiText.value ?? "").trim()) return false;
   return markerFree.value && eolConsistent.value;
 });
 
@@ -339,7 +382,8 @@ function confirmCurrent(): void {
   const mode = selection.value;
   const path = currentPath.value;
   if (!mode || !path || busy.value) return;
-  const run = () => performResolve(path, mode);
+  const run = () =>
+    performResolve(path, mode, mode === "content" ? aiText.value ?? "" : undefined);
   if (mode === "theirs") {
     discardModal.value = {
       show: true,
@@ -357,10 +401,14 @@ function confirmCurrent(): void {
   void run();
 }
 
-async function performResolve(path: string, mode: ResolveMode): Promise<void> {
+async function performResolve(
+  path: string,
+  mode: ResolveMode,
+  content?: string,
+): Promise<void> {
   busy.value = true;
   try {
-    await repo.conflictResolve({ path, mode });
+    await repo.conflictResolve({ path, mode, content });
     const done = new Set(doneSet.value);
     done.add(path);
     doneSet.value = done;
@@ -769,12 +817,26 @@ watch(
         </div>
       </div>
 
+      <div v-if="currentEntry?.kind !== 'binary'" class="row">
+        <n-button
+          size="small"
+          :loading="aiBusy"
+          :disabled="!canAiMerge"
+          @click="runAiMerge"
+        >
+          {{ t("conflict.s3.aiMerge") }}
+        </n-button>
+        <span class="faint small">
+          {{ aiReady ? t("conflict.s3.aiHint") : t("conflict.s3.aiOff") }}
+        </span>
+      </div>
+
       <!-- 预览条 -->
       <div class="wz-preview">
         <div class="row">
           <b class="small">{{ t("conflict.s3.preview") }}</b>
           <span class="grow"></span>
-          <span class="badge" :class="selection ? 'b-green' : 'plain'">
+          <span v-if="selection !== 'content'" class="badge" :class="selection ? 'b-green' : 'plain'">
             {{ t("conflict.s3.checkLines", { add: previewLines.add, del: previewLines.del }) }}
           </span>
           <span class="badge" :class="markerFree ? 'b-green' : 'b-red'">
@@ -784,7 +846,14 @@ watch(
             {{ (eolConsistent ? "✓ " : "✕ ") + t("conflict.s3.checkEol") }}
           </span>
         </div>
-        <pre v-if="selection === 'delete'" class="wz-code">{{ t("conflict.s3.previewDeleted") }}</pre>
+        <n-input
+          v-if="selection === 'content'"
+          v-model:value="aiText"
+          type="textarea"
+          :rows="8"
+          class="wz-ai-edit"
+        />
+        <pre v-else-if="selection === 'delete'" class="wz-code">{{ t("conflict.s3.previewDeleted") }}</pre>
         <pre v-else-if="previewText !== null" class="wz-code wz-preview-code">{{ previewText || "—" }}</pre>
         <pre v-else class="wz-code faint">{{ t("conflict.s3.previewEmpty") }}</pre>
       </div>
@@ -1077,5 +1146,10 @@ watch(
 .wz-modes {
   display: flex;
   gap: 6px;
+}
+.wz-ai-edit :deep(.n-input__textarea-el) {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
 }
 </style>

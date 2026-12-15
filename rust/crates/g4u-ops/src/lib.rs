@@ -204,9 +204,46 @@ impl RepoService {
     // 仓库注册表
     // -----------------------------------------------------------------------
 
+    /// 快速列表：只读注册路径，不跑 git。状态与统计由 `summary` 逐个补齐。
     pub fn list(&self) -> Vec<RepoSummary> {
         let paths = self.paths.lock().unwrap().clone();
-        paths.iter().map(|path| self.summary_of(path)).collect()
+        paths.iter().map(|path| self.skeleton_of(path)).collect()
+    }
+
+    /// 单个仓库的完整摘要（head/status/stats）。列表页先渲染骨架，再异步补这个。
+    pub fn summary(&self, id: &str) -> Result<RepoSummary, G4uError> {
+        let paths = self.paths.lock().unwrap().clone();
+        let path = paths
+            .into_iter()
+            .find(|path| repo_id(&canonical(Path::new(path))) == id)
+            .ok_or_else(|| {
+                G4uError::new(
+                    ErrorKind::NoSuchRepo,
+                    "仓库未打开或已被移除，请从左侧重新打开。",
+                )
+            })?;
+        Ok(self.summary_of(&path))
+    }
+
+    fn skeleton_of(&self, path: &str) -> RepoSummary {
+        RepoSummary {
+            id: repo_id(&canonical(Path::new(path))),
+            name: Path::new(path)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string()),
+            path: path.to_string(),
+            valid: Path::new(path).is_dir(),
+            head: None,
+            staged: 0,
+            unstaged: 0,
+            conflicts: 0,
+            ahead: 0,
+            behind: 0,
+            mid_state: None,
+            stats: None,
+            error: None,
+        }
     }
 
     pub fn open(&self, path: &str) -> Result<RepoSummary, G4uError> {
@@ -2092,7 +2129,9 @@ mod tests {
         let oid = service
             .commit(&summary.id, "init: a\n", false, true)
             .unwrap();
-        let stats = service.list().pop().unwrap().stats.unwrap();
+        let stats = service.summary(&summary.id).unwrap().stats.unwrap();
+        // 列表只返回骨架，统计由 summary 补齐。
+        assert!(service.list().pop().unwrap().stats.is_none());
         assert_eq!(stats.commit_count, 1);
         assert_eq!(stats.branch_count, 1);
         assert!(stats.last_commit_summary.is_some());

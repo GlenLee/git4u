@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAiRequest, buildDiffPayload, completionText, normalizeAiEndpoint } from "./ai";
+import { buildAiRequest, buildDiffPayload, completionText, normalizeAiEndpoint, stripCodeFence } from "./ai";
 import type { AiConfig } from "./ai";
 import type { FileDiff } from "@/ipc/types";
 
@@ -140,6 +140,14 @@ describe("buildAiRequest", () => {
       (request.body as { systemInstruction: { parts: Array<{ text: string }> } })
         .systemInstruction.parts[0].text,
     ).toBe("sys");
+  });
+});
+
+describe("stripCodeFence", () => {
+  it("去掉模型返回的 Markdown 围栏，保留内容原样", () => {
+    expect(stripCodeFence("```ts\nconst a = 1;\n```")).toBe("const a = 1;\n");
+    expect(stripCodeFence("```\nif (a) {\n  b();\n}\n```\n")).toBe("if (a) {\n  b();\n}\n");
+    expect(stripCodeFence("plain text")).toBe("plain text");
   });
 });
 

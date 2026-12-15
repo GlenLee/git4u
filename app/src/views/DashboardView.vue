@@ -94,7 +94,7 @@ function onCloned(): void {
             <span v-if="item.behind" class="badge b-purple">↓ {{ item.behind }}</span>
             <span v-if="item.conflicts" class="badge b-red">{{ t("dashboard.conflicts", { n: item.conflicts }) }}</span>
             <span v-if="item.midState" class="badge b-yellow">⟳ {{ midStateLabel(item.midState) }}</span>
-            <span v-if="!item.staged && !item.unstaged && !item.conflicts && !item.midState" class="badge plain">
+            <span v-if="item.stats && !item.staged && !item.unstaged && !item.conflicts && !item.midState" class="badge plain">
               {{ t("dashboard.clean") }}
             </span>
           </div>

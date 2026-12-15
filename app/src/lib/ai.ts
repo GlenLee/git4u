@@ -1,5 +1,5 @@
 import { api, notifyAiConfigChanged } from "@/ipc";
-import type { FileDiff, StatusEntry } from "@/ipc/types";
+import type { ConflictSides, FileDiff, StatusEntry } from "@/ipc/types";
 import { language, t } from "@/lib/i18n";
 import { loadUiSettings } from "@/stores/repo";
 
@@ -25,7 +25,8 @@ const MAX_DIFF_CHARS = 256_000;
 /** 单个文件的 diff 上限，避免一个生成的锁文件挤掉其他所有文件。 */
 const MAX_FILE_DIFF_CHARS = 16_000;
 const DIFF_CONCURRENCY = 16;
-
+/** 三方内容合计上限；超了直接拒绝，绝不截断后写回（截断会丢代码）。 */
+const MAX_CONFLICT_CHARS = 160_000;
 /** 按协议补全地址：chat/completions、responses、messages、Gemini generateContent；自定义原样。 */
 export function normalizeAiEndpoint(
   endpoint: string,
@@ -278,6 +279,11 @@ export async function testAiConnection(config: AiConfig): Promise<void> {
   await requestCompletion(config, systemPrompt(), "ping");
 }
 
+/** 模型常把结果包进 Markdown 代码块；去掉最外层围栏（内容本身不动）。 */
+export function stripCodeFence(text: string): string {
+  return text.replace(/^```[a-z]*\n?/i, "").replace(/```\s*$/, "");
+}
+
 /** 根据已暂存的文件生成一条提交信息；只发送到用户配置的接口。 */
 export async function generateCommitMessage(
   repoId: string,
@@ -295,10 +301,41 @@ export async function generateCommitMessage(
   const system = systemPrompt();
 
   const data = await requestCompletion(config, system, `Files:\n${files}\n\nDiff:\n${diffText}`);
-  const cleaned = completionText(data, config.apiStyle)
-    .replace(/^```[a-z]*\n?/i, "")
-    .replace(/```$/, "")
-    .trim();
+  const cleaned = stripCodeFence(completionText(data, config.apiStyle)).trim();
   if (!cleaned) throw new Error(t("workspace.aiEmpty"));
   return cleaned;
+}
+
+/** 让模型把冲突三方合并成完整文件内容；只发送到用户配置的接口。 */
+export async function mergeConflictWithAi(
+  path: string,
+  sides: ConflictSides,
+): Promise<string> {
+  const config = loadAiConfig();
+  if (!config) throw new Error(t("workspace.aiNotConfigured"));
+  if (sides.binary || sides.truncated) throw new Error(t("conflict.s3.aiTooBig"));
+
+  const system =
+    language.value === "zh"
+      ? "你是 Git 合并冲突处理助手。根据 base、ours、theirs 三段内容，输出合并后的完整文件：保留双方各自的改动意图，去掉冲突标记，不要丢功能。只输出文件内容本身，不要解释，不要 Markdown 代码块。"
+      : "You resolve Git merge conflicts. Merge base, ours and theirs into the complete resolved file: keep both sides' intent, remove conflict markers, drop nothing important. Output only the file content, no explanation and no Markdown fences.";
+
+  const total =
+    (sides.base?.length ?? 0) + (sides.ours?.length ?? 0) + (sides.theirs?.length ?? 0);
+  if (total > MAX_CONFLICT_CHARS) throw new Error(t("conflict.s3.aiTooBig"));
+
+  const user = [
+    `File: ${path}`,
+    "<<< BASE >>>",
+    sides.base ?? "",
+    "<<< OURS >>>",
+    sides.ours ?? "",
+    "<<< THEIRS >>>",
+    sides.theirs ?? "",
+  ].join("\n");
+
+  const data = await requestCompletion(config, system, user);
+  const merged = stripCodeFence(completionText(data, config.apiStyle)).trimEnd();
+  if (!merged.trim()) throw new Error(t("workspace.aiEmpty"));
+  return merged;
 }

@@ -19,6 +19,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             g4u_server::commands::app_info,
             g4u_server::commands::repo_list,
+            g4u_server::commands::repo_summary,
             g4u_server::commands::repo_open,
             g4u_server::commands::repo_clone,
             g4u_server::commands::repo_remove,

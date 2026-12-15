@@ -37,6 +37,15 @@ pub async fn repo_list(state: State<'_, ServerState>) -> Result<Vec<RepoSummary>
 }
 
 #[tauri::command]
+pub async fn repo_summary(
+    state: State<'_, ServerState>,
+    repo_id: String,
+) -> Result<RepoSummary, G4uError> {
+    let service = state.service.clone();
+    blocking(move || service.summary(&repo_id)).await
+}
+
+#[tauri::command]
 pub async fn repo_open(
     state: State<'_, ServerState>,
     path: String,
