@@ -70,8 +70,23 @@ export function buildFileTree(entries: StatusEntry[]): TreeNode[] {
   }
 
   aggregate(root);
+  compactFileDirs(root.children);
   sortTree(root);
   return root.children;
+}
+
+/** 只有一个子目录的目录链合并成 `目录1.目录2` 一行，减少树的层级与缩进。 */
+function compactFileDirs(nodes: TreeNode[]): void {
+  for (const node of nodes) {
+    if (node.kind !== "dir") continue;
+    compactFileDirs(node.children);
+    while (node.children.length === 1 && node.children[0].kind === "dir") {
+      const only = node.children[0];
+      node.name = `${node.name}.${only.name}`;
+      node.path = only.path;
+      node.children = only.children;
+    }
+  }
 }
 
 function aggregate(dir: TreeDirNode): void {
@@ -166,13 +181,35 @@ export function buildPathTree(paths: string[]): PathNode[] {
       if (child.kind === "dir") aggregate(child);
       dir.fileCount += child.fileCount;
     }
-    dir.children.sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
-      return a.name.localeCompare(b.name, "zh-CN");
-    });
   };
   aggregate(root);
+  compactPathDirs(root.children);
+  sortPathTree(root.children);
   return root.children;
+}
+
+/** 与改动文件树一致：单链目录合并成 `目录1.目录2`，避免一层层展开。 */
+function compactPathDirs(nodes: PathNode[]): void {
+  for (const node of nodes) {
+    if (node.kind !== "dir") continue;
+    compactPathDirs(node.children);
+    while (node.children.length === 1 && node.children[0].kind === "dir") {
+      const only = node.children[0];
+      node.name = `${node.name}.${only.name}`;
+      node.path = only.path;
+      node.children = only.children;
+    }
+  }
+}
+
+function sortPathTree(nodes: PathNode[]): void {
+  nodes.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
+    return a.name.localeCompare(b.name, "zh-CN");
+  });
+  for (const node of nodes) {
+    if (node.kind === "dir") sortPathTree(node.children);
+  }
 }
 
 export function flattenPathTree(

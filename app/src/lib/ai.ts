@@ -17,6 +17,15 @@ export interface AiConfig {
 
 const API_STYLES: AiApiStyle[] = ["openai", "responses", "anthropic", "gemini", "custom"];
 
+/** 各协议的地址示例，设置页与首次向导共用。 */
+export const AI_ENDPOINT_PLACEHOLDERS: Record<AiApiStyle, string> = {
+  openai: "https://api.xiaomimimo.com/v1",
+  responses: "https://api.openai.com/v1",
+  anthropic: "https://api.anthropic.com/v1",
+  gemini: "https://generativelanguage.googleapis.com/v1beta",
+  custom: "https://example.com/v1/chat/completions",
+};
+
 const STORAGE_KEY = "git4u.ai";
 /** 文本 diff 的文件数上限；二进制文件只发文件名，不占名额。 */
 const MAX_FILES = 200;

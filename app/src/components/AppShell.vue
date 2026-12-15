@@ -4,10 +4,12 @@ import { useRoute, useRouter } from "vue-router";
 import { NButton, NDropdown, NModal, NPopconfirm, useMessage } from "naive-ui";
 import DashboardView from "@/views/DashboardView.vue";
 import ImportRepoModal from "@/components/ImportRepoModal.vue";
+import OnboardingWizard from "@/components/OnboardingWizard.vue";
 import { isTauri, onAiConfigChanged, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
 import type { AuditFinding, PushAuditReport } from "@/ipc/types";
 import { applyAiConfig } from "@/lib/ai";
 import { openConflictWizard } from "@/lib/conflictWizard";
+import { relativeTime } from "@/lib/format";
 import { midStateLabel, t, type MessageKey } from "@/lib/i18n";
 import { openProblems, problemCount, useProblemReporter } from "@/lib/problems";
 import { useRepoStore, useUiStore } from "@/stores/repo";
@@ -68,10 +70,20 @@ let unlistenUiSettings: (() => void) | undefined;
 let unlistenAi: (() => void) | undefined;
 
 const syncBusy = ref(false);
-const auditOpen = ref(false);
+const pushOpen = ref(false);
 const importOpen = ref(false);
 const auditReport = ref<PushAuditReport | null>(null);
 const auditHasBlockers = computed(() => (auditReport.value?.blockers.length ?? 0) > 0);
+/** 本次推送会传输的本地提交；推送前全屏展示给用户确认。 */
+const pushCommits = computed(() => repo.log.filter((commit) => !commit.pushed));
+
+const ONBOARDING_KEY = "git4u.onboarded";
+const onboardingOpen = ref(localStorage.getItem(ONBOARDING_KEY) !== "1");
+
+function setOnboardingOpen(value: boolean): void {
+  onboardingOpen.value = value;
+  if (!value) localStorage.setItem(ONBOARDING_KEY, "1");
+}
 
 const SECRET_AUDIT_KEYS: Record<string, MessageKey> = {
   privateKey: "audit.secret.privateKey",
@@ -143,14 +155,9 @@ async function doPush(): Promise<void> {
   if (syncBusy.value) return;
   syncBusy.value = true;
   try {
-    const report = await repo.pushAudit();
-    auditReport.value = report;
-    if (!report.blockers.length && !report.warnings.length) {
-      await repo.push(false);
-      message.success(t("app.pushed"));
-    } else {
-      auditOpen.value = true;
-    }
+    // 无论审计是否通过，都先全屏展示要推送的提交，用户确认后才真正推送。
+    auditReport.value = await repo.pushAudit();
+    pushOpen.value = true;
   } catch (error) {
     report(error);
   } finally {
@@ -159,8 +166,8 @@ async function doPush(): Promise<void> {
 }
 
 async function confirmPush(): Promise<void> {
-  const ok = await syncAction(t("app.pushed"), () => repo.push(true));
-  if (ok) auditOpen.value = false;
+  const ok = await syncAction(t("app.pushed"), () => repo.push(auditHasBlockers.value));
+  if (ok) pushOpen.value = false;
 }
 
 function startPolling(): void {
@@ -546,63 +553,177 @@ async function removeRepo(id: string): Promise<void> {
       <span class="cell">{{ isTauri ? t("app.systemEngine") : t("app.designPreview") }}</span>
     </footer>
 
-    <n-modal
-      v-model:show="auditOpen"
-      preset="card"
-      :title="t('audit.title')"
-      style="width: min(620px, 92vw)"
-    >
-      <div v-if="auditReport" class="audit-body">
-        <div class="faint small">
-          {{ t("audit.branch") }} <b>{{ auditReport.branch }}</b>
-          <template v-if="auditReport.upstream"> · {{ t("audit.upstream") }} {{ auditReport.upstream }}</template>
-          · ↑ {{ auditReport.ahead }} / ↓ {{ auditReport.behind }}
-        </div>
-
-        <div v-if="auditReport.blockers.length" class="audit-group block">
-          <b>{{ t("audit.needsConfirm") }}</b>
-          <ul>
-            <li v-for="(item, index) in auditReport.blockers" :key="`b${index}`">
-              {{ auditText(item) }}
-              <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
-            </li>
-          </ul>
-        </div>
-
-        <div v-if="auditReport.warnings.length" class="audit-group warn">
-          <b>{{ t("audit.warnings") }}</b>
-          <ul>
-            <li v-for="(item, index) in auditReport.warnings" :key="`w${index}`">
-              {{ auditText(item) }}
-              <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
-            </li>
-          </ul>
-        </div>
-
-        <div v-if="!auditReport.blockers.length && !auditReport.warnings.length" class="faint small">
-          {{ t("audit.passed") }}
-        </div>
-      </div>
-      <template #footer>
-        <div class="audit-foot">
+    <n-modal v-model:show="pushOpen" :mask-closable="false">
+      <div class="push-screen">
+        <header class="push-head">
+          <div>
+            <h2>{{ t("audit.title") }}</h2>
+            <p class="faint small">{{ t("audit.subtitle") }}</p>
+          </div>
           <span class="grow"></span>
-          <n-button size="small" @click="auditOpen = false">{{ t("common.cancel") }}</n-button>
+          <n-button size="small" quaternary :title="t('common.close')" @click="pushOpen = false">
+            ✕
+          </n-button>
+        </header>
+
+        <div v-if="auditReport" class="push-meta">
+          <span class="badge b-green">⎇ {{ auditReport.branch }}</span>
+          <span v-if="auditReport.upstream" class="badge b-purple">{{ auditReport.upstream }}</span>
+          <span v-else class="faint small">
+            {{ t("audit.firstPush", { branch: auditReport.branch }) }}
+          </span>
+          <span v-if="auditReport.ahead" class="badge b-blue">↑ {{ auditReport.ahead }}</span>
+          <span v-if="auditReport.behind" class="badge b-purple">↓ {{ auditReport.behind }}</span>
+        </div>
+
+        <div v-if="auditReport" class="push-main">
+          <section class="push-commits">
+            <div class="push-section">
+              <b>{{ t("audit.commits") }}</b>
+              <span class="badge plain">{{ pushCommits.length }}</span>
+            </div>
+            <div class="push-scroll">
+              <div v-if="!pushCommits.length" class="faint small push-empty">
+                {{ t("audit.noCommits") }}
+              </div>
+              <div v-for="commit in pushCommits" :key="commit.oid" class="commit-row">
+                <span class="chash" :title="commit.oid">{{ commit.shortOid }}</span>
+                <span class="grow ellipsis" :title="commit.summary">{{ commit.summary }}</span>
+                <span class="faint small nowrap">{{ commit.authorName }}</span>
+                <span class="time" :title="new Date(commit.committedAt * 1000).toLocaleString()">
+                  {{ relativeTime(commit.committedAt) }}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <aside class="push-audit">
+            <div v-if="auditReport.blockers.length" class="audit-group block">
+              <b>{{ t("audit.needsConfirm") }}</b>
+              <ul>
+                <li v-for="(item, index) in auditReport.blockers" :key="`b${index}`">
+                  {{ auditText(item) }}
+                  <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
+                </li>
+              </ul>
+            </div>
+
+            <div v-if="auditReport.warnings.length" class="audit-group warn">
+              <b>{{ t("audit.warnings") }}</b>
+              <ul>
+                <li v-for="(item, index) in auditReport.warnings" :key="`w${index}`">
+                  {{ auditText(item) }}
+                  <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
+                </li>
+              </ul>
+            </div>
+
+            <div
+              v-if="!auditReport.blockers.length && !auditReport.warnings.length"
+              class="faint small"
+            >
+              {{ t("audit.passed") }}
+            </div>
+          </aside>
+        </div>
+
+        <footer class="push-foot">
+          <span class="grow"></span>
+          <n-button size="small" @click="pushOpen = false">{{ t("common.cancel") }}</n-button>
           <n-button size="small" type="primary" :loading="syncBusy" @click="confirmPush">
             {{ auditHasBlockers ? t("audit.pushAnyway") : t("audit.push") }}
           </n-button>
-        </div>
-      </template>
+        </footer>
+      </div>
     </n-modal>
 
     <ImportRepoModal v-model:show="importOpen" @cloned="onCloned" />
+
+    <OnboardingWizard :show="onboardingOpen" @update:show="setOnboardingOpen" />
   </div>
 </template>
 
 <style scoped>
-.audit-body {
+/* 推送确认：占满整个窗口，提交列表自己滚动。 */
+.push-screen {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  width: 100vw;
+  height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+.push-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex: none;
+}
+.push-head h2 {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+.push-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.push-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.push-commits {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.push-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex: none;
+  font-size: 12.5px;
+}
+.push-scroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.push-empty {
+  padding: 24px 20px;
+}
+.push-audit {
+  width: min(360px, 36vw);
+  flex: none;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+  border-left: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.push-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex: none;
 }
 .audit-group {
   border-left: 3px solid var(--border);
@@ -619,12 +740,6 @@ async function removeRepo(id: string): Promise<void> {
   padding-left: 18px;
   font-size: 12.5px;
   line-height: 1.7;
-}
-.audit-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
 }
 .rescue {
   border: none;

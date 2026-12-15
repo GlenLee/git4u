@@ -9,6 +9,7 @@ import type {
   ResolveMode,
 } from "@/ipc/types";
 import { closeConflictWizard, wizardOpen } from "@/lib/conflictWizard";
+import { api } from "@/ipc";
 import { loadAiConfig, mergeConflictWithAi } from "@/lib/ai";
 import { t } from "@/lib/i18n";
 import { relativeTime } from "@/lib/format";
@@ -20,6 +21,8 @@ const message = useMessage();
 const report = useProblemReporter();
 
 type Step = "s1" | "s2" | "s3" | "s4" | "s5" | "done";
+/** `both` 是二次询问的伪选项，`edit` 是手动编辑合并结果。 */
+type PickedMode = ResolveMode | "both" | "edit";
 
 const stepChips = ["s1", "s2", "s3", "s4", "s5"] as const;
 
@@ -32,8 +35,14 @@ const skipped = ref<Set<string>>(new Set());
 const doneSet = ref<Set<string>>(new Set());
 const currentPath = ref<string | null>(null);
 const sidesCache = ref<Map<string, ConflictSides>>(new Map());
-const selection = ref<ResolveMode | null>(null);
+const selection = ref<PickedMode | null>(null);
 const bothAsk = ref(false);
+// 手动编辑：内容取自工作区里的冲突文件（含标记），保存时走 mode=content。
+const editText = ref("");
+const editLoading = ref(false);
+const editError = ref("");
+let editLoadedPath: string | null = null;
+let editSeq = 0;
 const check = ref<{
   leftoverMarkers: string[];
   unresolved: string[];
@@ -143,6 +152,7 @@ async function load(): Promise<void> {
     selection.value = null;
     bothAsk.value = false;
     aiText.value = null;
+    resetEdit();
     currentPath.value = allPaths.value[0] ?? null;
     commitMessage.value = defaultCommitMessage();
     aiReady.value = !!loadAiConfig();
@@ -195,8 +205,17 @@ function openFile(path: string): void {
   selection.value = null;
   bothAsk.value = false;
   aiText.value = null;
+  resetEdit();
   step.value = "s3";
   void loadSides(path);
+}
+
+function resetEdit(): void {
+  editSeq += 1;
+  editText.value = "";
+  editLoading.value = false;
+  editError.value = "";
+  editLoadedPath = null;
 }
 
 async function loadSides(path: string): Promise<void> {
@@ -243,27 +262,61 @@ async function runAiMerge(): Promise<void> {
   }
 }
 
+/** 手动编辑的起点是工作区里的冲突文件；读不到（一侧删除）时用现有内容起稿。 */
+async function loadEditContent(): Promise<void> {
+  const path = currentPath.value;
+  if (!path || editLoadedPath === path) return;
+  const seq = ++editSeq;
+  editLoading.value = true;
+  editError.value = "";
+  try {
+    const preview = await api.filePreview(repo.activeId ?? "", path);
+    if (seq !== editSeq) return;
+    if (preview.binary || preview.truncated) {
+      editError.value = t("conflict.s3.binaryHint");
+      return;
+    }
+    editText.value = preview.content;
+    editLoadedPath = path;
+  } catch {
+    if (seq !== editSeq) return;
+    const sides = currentSides.value;
+    editText.value = sides?.ours ?? sides?.theirs ?? "";
+    editLoadedPath = path;
+  } finally {
+    if (seq === editSeq) editLoading.value = false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // S3 逐文件解决（傻瓜模式）
 // ---------------------------------------------------------------------------
 
-const options = computed<Array<{ mode: ResolveMode | "both"; label: string }>>(() => {
+/** 手动编辑只对可完整读取的文本冲突开放，避免保存时截断大文件。 */
+const canEdit = computed(() => {
+  const sides = currentSides.value;
+  return !!sides && !sides.binary && !sides.truncated;
+});
+
+const options = computed<Array<{ mode: PickedMode; label: string }>>(() => {
   const entry = currentEntry.value;
   if (!entry) return [];
   const name = theirsName.value;
   const theirsLabel = name
     ? t("conflict.s3.keepTheirs", { name })
     : t("conflict.s3.keepTheirsGeneric");
+  let list: Array<{ mode: PickedMode; label: string }>;
   switch (entry.kind) {
     case "bothModified":
     case "bothAdded":
-      return [
+      list = [
         { mode: "ours", label: t("conflict.s3.keepOurs") },
         { mode: "theirs", label: theirsLabel },
         { mode: "both", label: t("conflict.s3.keepBoth") },
       ];
+      break;
     case "deletedByUs":
-      return [
+      list = [
         {
           mode: "theirs",
           label: name
@@ -272,13 +325,15 @@ const options = computed<Array<{ mode: ResolveMode | "both"; label: string }>>((
         },
         { mode: "delete", label: t("conflict.s3.keepDelete") },
       ];
+      break;
     case "deletedByThem":
-      return [
+      list = [
         { mode: "ours", label: t("conflict.s3.keepFileOurs") },
         { mode: "delete", label: t("conflict.s3.deleteIt") },
       ];
+      break;
     case "binary":
-      return [
+      list = [
         { mode: "ours", label: t("conflict.s3.useOursFile") },
         {
           mode: "theirs",
@@ -287,15 +342,20 @@ const options = computed<Array<{ mode: ResolveMode | "both"; label: string }>>((
             : t("conflict.s3.useTheirsFileGeneric"),
         },
       ];
+      break;
     default:
-      return [
+      list = [
         { mode: "ours", label: t("conflict.s3.keepOurs") },
         { mode: "theirs", label: theirsLabel },
       ];
   }
+  if (canEdit.value && entry.kind !== "binary") {
+    list.push({ mode: "edit", label: t("common.edit") });
+  }
+  return list;
 });
 
-function pickOption(mode: ResolveMode | "both"): void {
+function pickOption(mode: PickedMode): void {
   if (mode === "both") {
     bothAsk.value = true;
     selection.value = null;
@@ -303,6 +363,7 @@ function pickOption(mode: ResolveMode | "both"): void {
   }
   bothAsk.value = false;
   selection.value = mode;
+  if (mode === "edit") void loadEditContent();
 }
 
 function pickBothOrder(order: "oursFirst" | "theirsFirst"): void {
@@ -314,6 +375,7 @@ const previewText = computed(() => {
   const sides = currentSides.value;
   if (!selection.value) return null;
   if (selection.value === "delete") return null;
+  if (selection.value === "edit") return editText.value;
   if (!sides) return "";
   const ours = sides.ours ?? "";
   const theirs = sides.theirs ?? "";
@@ -344,6 +406,14 @@ const markerFree = computed(() => {
   return !/^(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|)/m.test(text);
 });
 
+/** 手动编辑时把 `=======` 分隔线也算残留，避免只删掉两端标记。 */
+const editMarkerFree = computed(
+  () => !/^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)/m.test(editText.value),
+);
+const markersOk = computed(() =>
+  selection.value === "edit" ? editMarkerFree.value : markerFree.value,
+);
+
 const eolConsistent = computed(() => consistentEol(previewText.value ?? ""));
 
 function consistentEol(text: string): boolean {
@@ -373,15 +443,21 @@ const previewLines = computed(() => {
 
 const canConfirm = computed(() => {
   if (!selection.value) return false;
+  if (selection.value === "edit" && (editLoading.value || !!editError.value)) return false;
   if (selection.value === "delete") return true;
   if (selection.value === "content" && !(aiText.value ?? "").trim()) return false;
-  return markerFree.value && eolConsistent.value;
+  return markersOk.value && eolConsistent.value;
 });
 
 function confirmCurrent(): void {
   const mode = selection.value;
   const path = currentPath.value;
-  if (!mode || !path || busy.value) return;
+  if (!mode || mode === "both" || !path || busy.value) return;
+  if (mode === "edit") {
+    if (!editMarkerFree.value || editLoading.value || editError.value) return;
+    void performResolve(path, "content", editText.value);
+    return;
+  }
   const run = () =>
     performResolve(path, mode, mode === "content" ? aiText.value ?? "" : undefined);
   if (mode === "theirs") {
@@ -401,14 +477,10 @@ function confirmCurrent(): void {
   void run();
 }
 
-async function performResolve(
-  path: string,
-  mode: ResolveMode,
-  content?: string,
-): Promise<void> {
+async function performResolve(path: string, mode: ResolveMode, content?: string): Promise<void> {
   busy.value = true;
   try {
-    await repo.conflictResolve({ path, mode, content });
+    await repo.conflictResolve({ path, mode, content: content ?? null });
     const done = new Set(doneSet.value);
     done.add(path);
     doneSet.value = done;
@@ -632,7 +704,7 @@ function onKeydown(event: KeyboardEvent): void {
     } else if (event.key === "ArrowRight" || event.key.toLowerCase() === "j") {
       event.preventDefault();
       stepFile(1);
-    } else if (/^[1-4]$/.test(event.key)) {
+    } else if (/^[1-9]$/.test(event.key)) {
       const index = Number(event.key) - 1;
       if (bothAsk.value) {
         if (index === 0) pickBothOrder("oursFirst");
@@ -761,12 +833,15 @@ watch(
         <span class="grow"></span>
         <span class="wz-modes">
           <span class="badge b-green">{{ t("conflict.s3.modeFool") }}</span>
-          <span class="badge plain" :title="t('conflict.s3.modeSoon')">
-            {{ t("conflict.s3.modeGuide") }} · {{ t("conflict.s3.modeSoon") }}
-          </span>
-          <span class="badge plain" :title="t('conflict.s3.modeSoon')">
-            {{ t("conflict.s3.modeExpert") }} · {{ t("conflict.s3.modeSoon") }}
-          </span>
+          <button
+            type="button"
+            class="badge wz-mode-btn"
+            :class="selection === 'edit' ? 'b-green' : 'plain'"
+            :disabled="!canEdit"
+            @click="pickOption('edit')"
+          >
+            {{ t("conflict.s3.modeExpert") }}
+          </button>
         </span>
       </div>
 
@@ -831,16 +906,22 @@ watch(
         </span>
       </div>
 
-      <!-- 预览条 -->
+      <!-- 预览条 / 手动编辑 -->
       <div class="wz-preview">
         <div class="row">
-          <b class="small">{{ t("conflict.s3.preview") }}</b>
+          <b class="small">
+            {{ selection === "edit" ? t("conflict.s3.modeExpert") : t("conflict.s3.preview") }}
+          </b>
           <span class="grow"></span>
-          <span v-if="selection !== 'content'" class="badge" :class="selection ? 'b-green' : 'plain'">
+          <span
+            v-if="selection !== 'content' && selection !== 'edit'"
+            class="badge"
+            :class="selection ? 'b-green' : 'plain'"
+          >
             {{ t("conflict.s3.checkLines", { add: previewLines.add, del: previewLines.del }) }}
           </span>
-          <span class="badge" :class="markerFree ? 'b-green' : 'b-red'">
-            {{ (markerFree ? "✓ " : "✕ ") + t("conflict.s3.checkMarkers") }}
+          <span class="badge" :class="markersOk ? 'b-green' : 'b-red'">
+            {{ (markersOk ? "✓ " : "✕ ") + t("conflict.s3.checkMarkers") }}
           </span>
           <span class="badge" :class="eolConsistent ? 'b-green' : 'b-red'">
             {{ (eolConsistent ? "✓ " : "✕ ") + t("conflict.s3.checkEol") }}
@@ -853,6 +934,17 @@ watch(
           :rows="8"
           class="wz-ai-edit"
         />
+        <template v-if="selection === 'edit'">
+          <div v-if="editLoading" class="faint small">{{ t("common.loading") }}</div>
+          <div v-else-if="editError" class="wz-note">{{ editError }}</div>
+          <n-input
+            v-else
+            v-model:value="editText"
+            type="textarea"
+            class="wz-editor"
+            :autosize="{ minRows: 8, maxRows: 20 }"
+          />
+        </template>
         <pre v-else-if="selection === 'delete'" class="wz-code">{{ t("conflict.s3.previewDeleted") }}</pre>
         <pre v-else-if="previewText !== null" class="wz-code wz-preview-code">{{ previewText || "—" }}</pre>
         <pre v-else class="wz-code faint">{{ t("conflict.s3.previewEmpty") }}</pre>
@@ -1147,7 +1239,16 @@ watch(
   display: flex;
   gap: 6px;
 }
-.wz-ai-edit :deep(.n-input__textarea-el) {
+.wz-mode-btn {
+  font: inherit;
+  cursor: pointer;
+}
+.wz-mode-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wz-ai-edit :deep(.n-input__textarea-el),
+.wz-editor :deep(textarea) {
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.6;
