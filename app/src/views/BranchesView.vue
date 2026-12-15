@@ -189,9 +189,39 @@ function sizeText(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** 远程分支名带 remote 前缀（origin/main）；本地同名分支去掉前缀。 */
+function localNameOf(branch: BranchInfo): string {
+  const prefix = branch.remote ? `${branch.remote}/` : "";
+  return prefix && branch.name.startsWith(prefix)
+    ? branch.name.slice(prefix.length)
+    : branch.name;
+}
+
+/** 远程分支是否已有同名本地分支（决定按钮文案：切换还是新建跟踪分支）。 */
+function hasLocalOf(branch: BranchInfo): boolean {
+  const name = localNameOf(branch);
+  return store.branches.some((b) => !b.isRemote && b.name === name);
+}
+
 async function checkout(branch: BranchInfo): Promise<void> {
-  if (branch.isRemote || branch.isCurrent) return;
+  if (branch.isCurrent) return;
   try {
+    if (branch.isRemote) {
+      // 远程分支不能直接 switch：已存在同名本地分支就切过去，否则新建跟踪分支。
+      const name = localNameOf(branch);
+      const existing = store.branches.find((b) => !b.isRemote && b.name === name);
+      if (existing) {
+        if (existing.isCurrent) return;
+        await store.checkout(existing.name);
+        selectedName.value = existing.name;
+        message.success(t("branches.checkedOut", { name: existing.name }));
+        return;
+      }
+      await store.createBranch(name, branch.fullName, true);
+      selectedName.value = name;
+      message.success(t("branches.checkedOut", { name }));
+      return;
+    }
     await store.checkout(branch.name);
     selectedName.value = branch.name;
     message.success(t("branches.checkedOut", { name: branch.name }));
@@ -202,7 +232,7 @@ async function checkout(branch: BranchInfo): Promise<void> {
 
 /** 脏工作区先解释改动会跟着切换走，Git 拒绝时也不会静默丢代码。 */
 function requestCheckout(branch: BranchInfo): void {
-  if (branch.isRemote || branch.isCurrent) return;
+  if (branch.isCurrent) return;
   if (dirtyCount.value > 0) {
     checkoutTarget.value = branch;
     checkoutConfirmOpen.value = true;
@@ -308,6 +338,7 @@ function fileLetter(change: string): string {
             class="tnode"
             :class="{ active: selectedName === branch.name }"
             @click="selectedName = branch.name"
+            @dblclick="requestCheckout(branch)"
           >
             <span class="gicon">
               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -318,6 +349,14 @@ function fileLetter(change: string): string {
               </svg>
             </span>
             <span class="bname grow ellipsis" :title="branch.name">{{ branch.name }}</span>
+            <button
+              v-if="!branch.isCurrent"
+              class="row-action"
+              :title="t('branches.checkoutTooltip')"
+              @click.stop="requestCheckout(branch)"
+            >
+              {{ t("branches.checkout") }}
+            </button>
           </div>
         </template>
 
@@ -355,14 +394,6 @@ function fileLetter(change: string): string {
             </button>
           </div>
           <span class="grow"></span>
-          <n-button
-            v-if="selectedBranch && !selectedBranch.isCurrent && !selectedBranch.isRemote"
-            size="small"
-            type="primary"
-            @click="requestCheckout(selectedBranch)"
-          >
-            {{ t("branches.checkout") }}
-          </n-button>
           <n-button
             v-if="selectedBranch"
             size="small"
@@ -495,6 +526,22 @@ function fileLetter(change: string): string {
                 </template>
               </template>
             </dl>
+            <div v-if="selectedBranch && !selectedBranch.isCurrent" class="detail-actions">
+              <n-button
+                size="small"
+                type="primary"
+                :title="t('branches.checkoutTooltip')"
+                @click="requestCheckout(selectedBranch)"
+              >
+                {{
+                  selectedBranch.isRemote
+                    ? hasLocalOf(selectedBranch)
+                      ? t("branches.switchRemote", { name: localNameOf(selectedBranch) })
+                      : t("branches.switchRemoteNew", { name: localNameOf(selectedBranch) })
+                    : t("branches.switchTo")
+                }}
+              </n-button>
+            </div>
             <p v-if="tagBody" class="muted small mt8" style="white-space: pre-wrap">
               {{ tagBody }}
             </p>

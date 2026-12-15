@@ -367,6 +367,20 @@ export const useRepoStore = defineStore("repo", () => {
     }
   }
 
+  /** 顶栏下拉等场景的轻量分支刷新：只拉分支/标签，不跑日志与状态。 */
+  async function refreshBranches(): Promise<void> {
+    const id = activeId.value;
+    if (!id) return;
+    try {
+      const next = await api.branches(id, true);
+      if (activeId.value !== id) return;
+      branches.value = next.branches;
+      tags.value = next.tags;
+    } catch {
+      // 静默：下拉框保留旧列表，用户主动操作时再报错。
+    }
+  }
+
   function syncSummary(next: RepoStatus): void {
     const repo = repos.value.find((r) => r.id === activeId.value);
     if (!repo) return;
@@ -541,6 +555,7 @@ export const useRepoStore = defineStore("repo", () => {
     removeRepo,
     refreshAll,
     refreshStatus,
+    refreshBranches,
     loadSettings,
     stage,
     unstage,

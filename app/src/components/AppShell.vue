@@ -27,12 +27,33 @@ const showDashboard = computed(
 );
 const workspaceCount = computed(() => repo.stagedCount + repo.unstagedCount);
 const branchCount = computed(() => repo.localBranches.length);
-const branchOptions = computed(() =>
-  repo.localBranches.map((branch) => ({
+const branchLoading = ref(false);
+const branchOptions = computed(() => {
+  if (!repo.localBranches.length) {
+    return [
+      {
+        key: "__empty",
+        label: branchLoading.value ? t("common.loading") : t("branches.none"),
+        disabled: true,
+      },
+    ];
+  }
+  return repo.localBranches.map((branch) => ({
     key: branch.fullName,
     label: `${branch.isCurrent ? "✓ " : ""}${branch.name}`,
-  })),
-);
+  }));
+});
+
+/** 打开下拉框时再拉一次分支，避免启动时分支列表还没加载完就点开是空的。 */
+async function onBranchDropdown(show: boolean): Promise<void> {
+  if (!show || !repo.activeId) return;
+  branchLoading.value = true;
+  try {
+    await repo.refreshBranches();
+  } finally {
+    branchLoading.value = false;
+  }
+}
 const rescueLabel = computed(() => {
   if (problemCount.value) return t("problem.count", { n: problemCount.value });
   if (repo.status?.midState) return midStateLabel(repo.status.midState);
@@ -110,6 +131,7 @@ async function toggleCommit(): Promise<void> {
 }
 
 async function pickBranch(key: string | number): Promise<void> {
+  if (key === "__empty") return;
   const branch = repo.localBranches.find((b) => b.fullName === key);
   if (!branch || branch.isCurrent) return;
   await syncAction(t("branches.checkedOut", { name: branch.name }), () =>
@@ -309,6 +331,7 @@ async function removeRepo(id: string): Promise<void> {
           placement="bottom-start"
           :options="branchOptions"
           @select="pickBranch"
+          @update:show="onBranchDropdown"
         >
           <button
             type="button"

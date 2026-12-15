@@ -1166,7 +1166,7 @@ kbd,
   min-height: 0;
 }
 .bleft {
-  width: 320px;
+  width: clamp(190px, 30vw, 320px);
   flex: none;
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
