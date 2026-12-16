@@ -265,6 +265,7 @@ export const useRepoStore = defineStore("repo", () => {
     if (!path) return "cancelled";
     const summary = await api.open(path);
     repos.value = await api.list();
+    void refreshSummaries();
     activeId.value = summary.id;
     await refreshAll(true);
     await loadSettings();
@@ -275,6 +276,7 @@ export const useRepoStore = defineStore("repo", () => {
   async function cloneRepo(url: string, dest: string): Promise<void> {
     const summary = await api.clone(url, dest);
     repos.value = await api.list();
+    void refreshSummaries();
     activeId.value = summary.id;
     await refreshAll(true);
     await loadSettings();
@@ -287,12 +289,16 @@ export const useRepoStore = defineStore("repo", () => {
     const worker = async (): Promise<void> => {
       while (cursor < ids.length) {
         const id = ids[cursor++];
-        // 活动仓库由 refreshAll/refreshStatus 维护，别让慢摘要覆盖新状态。
-        if (id === activeId.value && status.value) continue;
         try {
           const next = await api.summary(id);
           const at = repos.value.findIndex((r) => r.id === id);
-          if (at >= 0) repos.value[at] = next;
+          if (at < 0) continue;
+          // 活动仓库的状态由 refreshAll/refreshStatus 维护，别让慢摘要覆盖新状态，只补统计。
+          if (id === activeId.value && status.value) {
+            repos.value[at] = { ...repos.value[at], valid: next.valid, error: next.error, stats: next.stats };
+          } else {
+            repos.value[at] = next;
+          }
         } catch {
           // 单个仓库读取失败不影响其余列表项。
         }
