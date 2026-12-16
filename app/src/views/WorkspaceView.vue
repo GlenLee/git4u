@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { NButton, NCheckbox, NInput, NPopconfirm, useMessage } from "naive-ui";
+import { NButton, NCheckbox, NDropdown, NInput, NPopconfirm, useMessage } from "naive-ui";
 import DiffViewer from "@/components/DiffViewer.vue";
 import GitignoreModal from "@/components/GitignoreModal.vue";
 import { api } from "@/ipc";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/commitFormat";
 import { openConflictWizard } from "@/lib/conflictWizard";
 import { buildFileTree, flattenTree, pathsUnderDirectory, type TreeDirNode } from "@/lib/fileTree";
+import { ignoreRuleForPath } from "@/lib/gitignorePath";
 import { commitTypeLabel, t } from "@/lib/i18n";
 import { useProblemReporter } from "@/lib/problems";
 import { useRepoStore, useUiStore } from "@/stores/repo";
@@ -59,6 +60,92 @@ function applyPrefix(item: CommitType): void {
 }
 
 const ignoreOpen = ref(false);
+
+interface ContextMenuState {
+  show: boolean;
+  x: number;
+  y: number;
+  path: string;
+  isDir: boolean;
+  ignorable: boolean;
+  unstagePaths: string[];
+}
+
+const contextMenu = ref<ContextMenuState | null>(null);
+const contextMenuOptions = computed(() => {
+  const menu = contextMenu.value;
+  if (!menu) return [];
+  return [
+    {
+      label: menu.ignorable ? t("workspace.ignoreAdd") : t("workspace.ignoreTrackedHint"),
+      key: "ignore",
+      disabled: !menu.ignorable,
+    },
+  ];
+});
+
+function closeContextMenu(): void {
+  contextMenu.value = null;
+}
+
+/** Git 只对未跟踪或仅暂存为新增的文件生效；已跟踪文件不能靠 .gitignore 隐藏。 */
+function isIgnorableEntry(entry: StatusEntry): boolean {
+  if (entry.path === ".gitignore") return false;
+  return entry.worktreeState === "untracked" || entry.indexState === "added";
+}
+
+function openFileMenu(event: MouseEvent, entry: StatusEntry): void {
+  contextMenu.value = {
+    show: true,
+    x: event.clientX,
+    y: event.clientY,
+    path: entry.path,
+    isDir: false,
+    ignorable: isIgnorableEntry(entry),
+    unstagePaths: entry.indexState === "added" ? [entry.path] : [],
+  };
+}
+
+function openDirMenu(event: MouseEvent, dirPath: string): void {
+  const prefix = `${dirPath}/`;
+  const targets = (store.status?.entries ?? []).filter((entry) => entry.path.startsWith(prefix));
+  if (!targets.length) return;
+  contextMenu.value = {
+    show: true,
+    x: event.clientX,
+    y: event.clientY,
+    path: dirPath,
+    isDir: true,
+    ignorable: targets.every(isIgnorableEntry),
+    unstagePaths: targets
+      .filter((entry) => entry.indexState === "added")
+      .map((entry) => entry.path),
+  };
+}
+
+async function ignoreContextTarget(): Promise<void> {
+  const menu = contextMenu.value;
+  contextMenu.value = null;
+  if (!menu?.ignorable || !store.activeId) return;
+  try {
+    const rule = ignoreRuleForPath(menu.path, menu.isDir);
+    const file = await api.gitignore(store.activeId);
+    const exists = file.content.split(/\r?\n/).some((line) => line.trim() === rule);
+    if (menu.unstagePaths.length) await store.unstage(menu.unstagePaths);
+    if (!exists) await api.writeGitignore(store.activeId, rule, true);
+    await store.refreshStatus();
+    message.success(
+      t("workspace.ignored", { path: menu.isDir ? `${menu.path}/` : menu.path }),
+    );
+  } catch (error) {
+    report(error);
+  }
+}
+
+function onContextSelect(key: string | number): void {
+  if (key === "ignore" && contextMenu.value?.ignorable) void ignoreContextTarget();
+  else closeContextMenu();
+}
 
 const groups = computed(() => [
   {
@@ -455,7 +542,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
           </div>
         </div>
 
-        <div class="filelist">
+        <div class="filelist" @scroll="closeContextMenu">
           <div v-for="group in groups" :key="group.key" class="fgroup-block">
             <div class="fgroup">
               ▾ {{ group.title }} ({{ group.entries.length }})
@@ -483,6 +570,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
                 :style="{ paddingLeft: `${10 + row.depth * 14}px` }"
                 :title="t('workspace.dirTitle', { path: row.node.path, n: row.node.fileCount })"
                 @click="toggleDir(group.key, row.node.path)"
+                @contextmenu.prevent="openDirMenu($event, row.node.path)"
               >
                 <span class="chevron">
                   {{ isDirCollapsed(group.key, row.node.path) ? "▸" : "▾" }}
@@ -517,6 +605,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
                 :style="{ paddingLeft: `${10 + row.depth * 14}px` }"
                 :title="row.entry.path"
                 @click="select(row.entry, group.staged)"
+                @contextmenu.prevent="openFileMenu($event, row.entry)"
               >
                 <span class="ficon" :class="iconClass(row.entry, group.staged)">
                   {{ letter(row.entry, group.staged) }}
@@ -736,6 +825,17 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onGlobalKey));
         </aside>
       </transition>
     </div>
+
+    <n-dropdown
+      trigger="manual"
+      placement="bottom-start"
+      :show="contextMenu?.show ?? false"
+      :x="contextMenu?.x ?? 0"
+      :y="contextMenu?.y ?? 0"
+      :options="contextMenuOptions"
+      @select="onContextSelect"
+      @clickoutside="closeContextMenu"
+    />
 
     <GitignoreModal v-model:show="ignoreOpen" />
   </div>

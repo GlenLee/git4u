@@ -13,8 +13,8 @@
     "windows": [
       {
         "title": "Git4U",
-        "width": 1360,
-        "height": 860,
+        "width": 1440,
+        "height": 900,
         "minWidth": 1080,
         "minHeight": 640,
         "center": true

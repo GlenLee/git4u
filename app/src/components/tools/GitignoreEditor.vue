@@ -18,6 +18,18 @@ const exists = ref(false);
 const base = ref("");
 const append = ref(false);
 const selected = ref<string[]>([]);
+const selectedLines = ref<Set<number>>(new Set());
+const customContent = ref("");
+const deleting = ref(false);
+const appending = ref(false);
+
+const currentLines = computed(() => {
+  const normalized = base.value.replace(/\r\n/g, "\n");
+  if (!normalized.trim()) return [];
+  const lines = normalized.split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
+});
 
 const newContent = computed(() =>
   GITIGNORE_TEMPLATES.filter((template) => selected.value.includes(template.id))
@@ -45,6 +57,7 @@ async function load(): Promise<void> {
   if (!store.activeId) return;
   loading.value = true;
   selected.value = [];
+  selectedLines.value = new Set();
   try {
     const file = await api.gitignore(store.activeId);
     exists.value = file.exists;
@@ -57,6 +70,47 @@ async function load(): Promise<void> {
     report(error);
   } finally {
     loading.value = false;
+  }
+}
+
+function toggleLine(index: number, checked: boolean): void {
+  const next = new Set(selectedLines.value);
+  if (checked) next.add(index);
+  else next.delete(index);
+  selectedLines.value = next;
+}
+
+async function deleteSelected(): Promise<void> {
+  if (!store.activeId || !selectedLines.value.size || deleting.value) return;
+  const remaining = currentLines.value.filter((_, index) => !selectedLines.value.has(index));
+  deleting.value = true;
+  try {
+    const next = remaining.length ? `${remaining.join("\n")}\n` : "";
+    await api.writeGitignore(store.activeId, next, false);
+    message.success(t("workspace.ignoreDeleteDone"));
+    await load();
+    await store.refreshStatus();
+  } catch (error) {
+    report(error);
+  } finally {
+    deleting.value = false;
+  }
+}
+
+async function appendCustom(): Promise<void> {
+  if (!store.activeId || !customContent.value.trim() || appending.value) return;
+  appending.value = true;
+  try {
+    const content = customContent.value.replace(/\r\n/g, "\n").trim();
+    await api.writeGitignore(store.activeId, content, true);
+    customContent.value = "";
+    message.success(t("workspace.gitignoreAppended"));
+    await load();
+    await store.refreshStatus();
+  } catch (error) {
+    report(error);
+  } finally {
+    appending.value = false;
   }
 }
 
@@ -134,6 +188,57 @@ onMounted(load);
         {{ actionLabel }}
       </n-button>
     </div>
+
+    <div class="ignore-section">
+      <div class="ignore-section-head">
+        <b>{{ t("workspace.ignoreCurrent") }}</b>
+        <span class="grow"></span>
+        <n-button
+          size="small"
+          type="error"
+          secondary
+          :disabled="!selectedLines.size"
+          :loading="deleting"
+          @click="deleteSelected"
+        >
+          {{ t("workspace.ignoreDeleteSelected") }}
+        </n-button>
+      </div>
+      <div v-if="currentLines.length" class="ignore-lines">
+        <div v-for="(line, index) in currentLines" :key="index" class="ignore-line">
+          <n-checkbox
+            size="small"
+            :checked="selectedLines.has(index)"
+            @update:checked="(checked) => toggleLine(index, checked)"
+          />
+          <code :class="{ faint: !line.trim() }">{{ line || " " }}</code>
+        </div>
+      </div>
+      <div v-else class="faint small">{{ t("workspace.ignoreEmptyFile") }}</div>
+    </div>
+
+    <div class="ignore-section">
+      <label class="small muted">{{ t("workspace.ignoreCustomLabel") }}</label>
+      <n-input
+        v-model:value="customContent"
+        type="textarea"
+        :rows="4"
+        :placeholder="t('workspace.ignoreCustomPlaceholder')"
+      />
+      <div class="ignore-foot">
+        <span class="faint small">{{ t("workspace.ignoreCustomHint") }}</span>
+        <span class="grow"></span>
+        <n-button
+          size="small"
+          type="primary"
+          :disabled="!customContent.trim()"
+          :loading="appending"
+          @click="appendCustom"
+        >
+          {{ t("workspace.ignoreCustomApply") }}
+        </n-button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -177,5 +282,36 @@ onMounted(load);
   align-items: center;
   gap: 8px;
   width: 100%;
+}
+.ignore-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.ignore-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ignore-lines {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-sunken);
+  padding: 4px 8px;
+}
+.ignore-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+}
+.ignore-line code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
 }
 </style>

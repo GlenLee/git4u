@@ -755,10 +755,11 @@ impl RepoService {
     /// 写入模板生成的忽略规则；追加时保留现有内容，覆盖时先写临时文件再原子替换。
     pub fn write_gitignore(&self, id: &str, content: &str, append: bool) -> Result<(), G4uError> {
         const MAX_BYTES: usize = 1024 * 1024;
-        if content.trim().is_empty() {
+        // 覆盖写入允许清空 .gitignore（删除全部规则）；追加必须有内容。
+        if append && content.trim().is_empty() {
             return Err(G4uError::new(
                 ErrorKind::CommandFailed,
-                "忽略规则不能为空，请至少选择一个模板。",
+                "追加的忽略规则不能为空。",
             ));
         }
         if content.len() > MAX_BYTES {
@@ -2507,7 +2508,14 @@ mod tests {
         let status = service.status(&summary.id).unwrap();
         assert!(!status.entries.iter().any(|e| e.path == "app.log"));
 
-        assert!(service.write_gitignore(&summary.id, "   ", false).is_err());
+        assert!(service.write_gitignore(&summary.id, "   ", true).is_err());
+        service.write_gitignore(&summary.id, "", false).unwrap();
+        assert!(service
+            .gitignore(&summary.id)
+            .unwrap()
+            .content
+            .trim()
+            .is_empty());
 
         fs::remove_dir_all(&root).ok();
     }

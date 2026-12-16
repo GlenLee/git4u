@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NButton, NDropdown, NModal, NPopconfirm, useMessage } from "naive-ui";
 import DashboardView from "@/views/DashboardView.vue";
 import ImportRepoModal from "@/components/ImportRepoModal.vue";
 import OnboardingWizard from "@/components/OnboardingWizard.vue";
-import { isTauri, onAiConfigChanged, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
-import type { AuditFinding, PushAuditReport } from "@/ipc/types";
+import { api, isTauri, onAiConfigChanged, onSettingsChanged, onUiSettingsChanged, openSettingsWindow } from "@/ipc";
+import type { AuditFinding, CommitDetail, CommitSummary, PushAuditReport } from "@/ipc/types";
 import { applyAiConfig } from "@/lib/ai";
 import { openConflictWizard } from "@/lib/conflictWizard";
 import { relativeTime } from "@/lib/format";
@@ -76,6 +76,59 @@ const auditReport = ref<PushAuditReport | null>(null);
 const auditHasBlockers = computed(() => (auditReport.value?.blockers.length ?? 0) > 0);
 /** 本次推送会传输的本地提交；推送前全屏展示给用户确认。 */
 const pushCommits = computed(() => repo.log.filter((commit) => !commit.pushed));
+const pushSelectedOid = ref<string | null>(null);
+const pushDetail = shallowRef<CommitDetail | null>(null);
+const pushDetailLoading = ref(false);
+
+async function loadPushDetail(): Promise<void> {
+  const oid = pushSelectedOid.value;
+  const repoId = repo.activeId;
+  if (!oid || !repoId) {
+    pushDetail.value = null;
+    return;
+  }
+  pushDetailLoading.value = true;
+  try {
+    const detail = await api.detail(repoId, oid);
+    if (pushSelectedOid.value === oid) pushDetail.value = detail;
+  } catch (error) {
+    if (pushSelectedOid.value === oid) {
+      pushDetail.value = null;
+      report(error);
+    }
+  } finally {
+    if (pushSelectedOid.value === oid) pushDetailLoading.value = false;
+  }
+}
+
+function selectPushCommit(commit: CommitSummary): void {
+  if (pushSelectedOid.value === commit.oid) return;
+  pushSelectedOid.value = commit.oid;
+  void loadPushDetail();
+}
+
+watch([pushOpen, pushCommits], ([open, list]) => {
+  if (!open) {
+    pushSelectedOid.value = null;
+    pushDetail.value = null;
+    pushDetailLoading.value = false;
+    return;
+  }
+  if (pushSelectedOid.value && list.some((commit) => commit.oid === pushSelectedOid.value)) {
+    return;
+  }
+  pushSelectedOid.value = list[0]?.oid ?? null;
+  if (pushSelectedOid.value) void loadPushDetail();
+  else pushDetail.value = null;
+});
+
+function pushFileLetter(change: string): string {
+  if (change === "added") return "A";
+  if (change === "deleted") return "D";
+  if (change === "renamed") return "R";
+  if (change === "copied") return "C";
+  return "M";
+}
 
 const ONBOARDING_KEY = "git4u.onboarded";
 const onboardingOpen = ref(localStorage.getItem(ONBOARDING_KEY) !== "1");
@@ -586,7 +639,13 @@ async function removeRepo(id: string): Promise<void> {
               <div v-if="!pushCommits.length" class="faint small push-empty">
                 {{ t("audit.noCommits") }}
               </div>
-              <div v-for="commit in pushCommits" :key="commit.oid" class="commit-row">
+              <div
+                v-for="commit in pushCommits"
+                :key="commit.oid"
+                class="commit-row"
+                :class="{ selected: commit.oid === pushSelectedOid }"
+                @click="selectPushCommit(commit)"
+              >
                 <span class="chash" :title="commit.oid">{{ commit.shortOid }}</span>
                 <span class="grow ellipsis" :title="commit.summary">{{ commit.summary }}</span>
                 <span class="faint small nowrap">{{ commit.authorName }}</span>
@@ -597,42 +656,86 @@ async function removeRepo(id: string): Promise<void> {
             </div>
           </section>
 
-          <aside class="push-audit">
-            <div v-if="auditReport.blockers.length" class="audit-group block">
-              <b>{{ t("audit.needsConfirm") }}</b>
-              <ul>
-                <li v-for="(item, index) in auditReport.blockers" :key="`b${index}`">
-                  {{ auditText(item) }}
-                  <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
-                </li>
-              </ul>
-            </div>
-
-            <div v-if="auditReport.warnings.length" class="audit-group warn">
-              <b>{{ t("audit.warnings") }}</b>
-              <ul>
-                <li v-for="(item, index) in auditReport.warnings" :key="`w${index}`">
-                  {{ auditText(item) }}
-                  <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
-                </li>
-              </ul>
-            </div>
-
-            <div
-              v-if="!auditReport.blockers.length && !auditReport.warnings.length"
-              class="faint small"
-            >
-              {{ t("audit.passed") }}
-            </div>
+          <aside class="push-detail">
+            <div v-if="pushDetailLoading" class="faint small">{{ t("history.loadingDetail") }}</div>
+            <template v-else-if="pushDetail">
+              <div class="row mb8">
+                <span class="chash">{{ pushDetail.commit.shortOid }}</span>
+                <span class="right time">
+                  {{ new Date(pushDetail.commit.committedAt * 1000).toLocaleString() }}
+                </span>
+              </div>
+              <h3 style="margin-top: 0">{{ pushDetail.commit.summary }}</h3>
+              <p v-if="pushDetail.body" class="muted small" style="white-space: pre-wrap">
+                {{ pushDetail.body }}
+              </p>
+              <dl class="kv">
+                <dt>{{ t("history.author") }}</dt>
+                <dd>{{ pushDetail.commit.authorName }} &lt;{{ pushDetail.commit.authorEmail }}&gt;</dd>
+                <dt>{{ t("history.commit") }}</dt>
+                <dd class="mono" style="font-size: 11.5px">{{ pushDetail.commit.oid }}</dd>
+                <dt>{{ t("history.changes") }}</dt>
+                <dd>
+                  {{ t("history.files", { n: pushDetail.files.length }) }}
+                  <span class="fstat">
+                    <span class="add">+{{ pushDetail.files.reduce((s, f) => s + f.additions, 0) }}</span>
+                    <span class="del">−{{ pushDetail.files.reduce((s, f) => s + f.deletions, 0) }}</span>
+                  </span>
+                </dd>
+              </dl>
+              <h3>{{ t("history.changedFiles") }}</h3>
+              <div class="detail-files push-detail-files">
+                <div v-for="file in pushDetail.files" :key="file.path" class="fitem">
+                  <span
+                    class="ficon"
+                    :class="pushFileLetter(file.change) === 'A' ? 'a' : pushFileLetter(file.change) === 'D' ? 'd' : 'm'"
+                  >
+                    {{ pushFileLetter(file.change) }}
+                  </span>
+                  <span class="fname grow ellipsis" :title="file.path">{{ file.path }}</span>
+                  <span class="fstat">
+                    <span v-if="file.additions" class="add">+{{ file.additions }}</span>
+                    <span v-if="file.deletions" class="del">−{{ file.deletions }}</span>
+                  </span>
+                </div>
+                <div v-if="!pushDetail.files.length" class="faint small" style="padding: 8px 10px">
+                  {{ t("history.noFiles") }}
+                </div>
+              </div>
+            </template>
+            <div v-else class="faint small">{{ t("history.pickCommit") }}</div>
           </aside>
         </div>
 
         <footer class="push-foot">
-          <span class="grow"></span>
-          <n-button size="small" @click="pushOpen = false">{{ t("common.cancel") }}</n-button>
-          <n-button size="small" type="primary" :loading="syncBusy" @click="confirmPush">
-            {{ auditHasBlockers ? t("audit.pushAnyway") : t("audit.push") }}
-          </n-button>
+          <div v-if="auditReport" class="push-audit-hint">
+            <template v-if="auditReport.blockers.length">
+              <span class="audit-label block">{{ t("audit.needsConfirm") }}</span>
+              <span v-for="(item, index) in auditReport.blockers" :key="`b${index}`" class="audit-item">
+                {{ auditText(item) }}
+                <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
+              </span>
+            </template>
+            <template v-if="auditReport.warnings.length">
+              <span class="audit-label warn">{{ t("audit.warnings") }}</span>
+              <span v-for="(item, index) in auditReport.warnings" :key="`w${index}`" class="audit-item">
+                {{ auditText(item) }}
+                <span v-if="item.path && item.kind !== 'largeFile'" class="faint"> · {{ item.path }}</span>
+              </span>
+            </template>
+            <span
+              v-if="!auditReport.blockers.length && !auditReport.warnings.length"
+              class="faint small"
+            >
+              {{ t("audit.passed") }}
+            </span>
+          </div>
+          <div class="push-actions">
+            <n-button size="small" @click="pushOpen = false">{{ t("common.cancel") }}</n-button>
+            <n-button size="small" type="primary" :loading="syncBusy" @click="confirmPush">
+              {{ auditHasBlockers ? t("audit.pushAnyway") : t("audit.push") }}
+            </n-button>
+          </div>
         </footer>
       </div>
     </n-modal>
@@ -705,41 +808,68 @@ async function removeRepo(id: string): Promise<void> {
 .push-empty {
   padding: 24px 20px;
 }
-.push-audit {
-  width: min(360px, 36vw);
+.push-scroll .commit-row {
+  cursor: pointer;
+}
+.push-detail {
+  width: min(520px, 42vw);
   flex: none;
   overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 18px;
+  padding: 14px 16px;
   border-left: 1px solid var(--border);
   background: var(--bg-panel);
+  min-height: 0;
+}
+.push-detail h3 {
+  font-size: 13px;
+  margin: 12px 0 6px;
+}
+.push-detail-files {
+  max-height: 45vh;
 }
 .push-foot {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-end;
+  gap: 12px;
   padding: 12px 20px;
   border-top: 1px solid var(--border);
   background: var(--bg-panel);
   flex: none;
 }
-.audit-group {
-  border-left: 3px solid var(--border);
-  padding-left: 10px;
+.push-audit-hint {
+  flex: 1;
+  min-width: 0;
+  max-height: 76px;
+  overflow: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+  line-height: 1.6;
 }
-.audit-group.block {
-  border-color: var(--error);
+.audit-label {
+  font-weight: 600;
+  font-size: 11px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
 }
-.audit-group.warn {
-  border-color: var(--warning);
+.audit-label.block {
+  color: var(--error);
 }
-.audit-group ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
-  font-size: 12.5px;
-  line-height: 1.7;
+.audit-label.warn {
+  color: var(--warning);
+}
+.audit-item {
+  color: var(--text-muted);
+}
+.push-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
 }
 .rescue {
   border: none;

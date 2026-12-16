@@ -529,7 +529,8 @@ export const mockBackend = {
   async writeGitignore(repoId: string, content: string, append: boolean): Promise<void> {
     const existing = gitignoreByRepo.get(repoId) ?? "";
     const base = append && existing ? existing.replace(/\s*$/, "") + "\n\n" : "";
-    gitignoreByRepo.set(repoId, `${base}${content.trim()}\n`);
+    const body = content.trim();
+    gitignoreByRepo.set(repoId, body ? `${base}${body}\n` : "");
   },
   async files(repoId: string): Promise<string[]> {
     void repoId;
