@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
 function dotClass(id: string): string {
   const summary = repo.repos.find((r) => r.id === id);
   if (!summary || !summary.valid) return "gray";
-  if (!summary.stats) return "gray";
+  if (!summary.stats && !(id === repo.activeId && repo.status)) return "gray";
   if (summary.conflicts > 0) return "r";
   if (summary.midState) return "y";
   if (summary.staged + summary.unstaged > 0) return "y";
@@ -486,7 +486,9 @@ async function removeRepo(id: string): Promise<void> {
           {{ t("app.commit") }}<span v-if="repo.stagedCount" class="n">{{ repo.stagedCount }}</span>
         </n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doFetch">{{ t("app.fetch") }}</n-button>
-        <n-button size="small" quaternary :disabled="syncBusy" @click="doPull">{{ t("app.pull") }}</n-button>
+        <n-button size="small" quaternary :disabled="syncBusy" @click="doPull">
+          {{ t("app.pull") }}<span v-if="repo.activeRepo?.behind" class="n">{{ repo.activeRepo.behind }}</span>
+        </n-button>
         <n-button size="small" quaternary :disabled="syncBusy" @click="doPush">
           {{ t("app.push") }}<span v-if="repo.activeRepo?.ahead" class="n">{{ repo.activeRepo.ahead }}</span>
         </n-button>
@@ -529,13 +531,31 @@ async function removeRepo(id: string): Promise<void> {
             </span>
             <span v-if="!item.valid" class="fstat">⚠</span>
             <span v-else-if="item.conflicts" class="fstat" style="color: var(--error)">
-              ⚠{{ item.conflicts }}
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <circle cx="6" cy="6" r="4.5" />
+                <path d="M6 3.4v3.2" />
+                <circle cx="6" cy="8.5" r="0.5" fill="currentColor" stroke="none" />
+              </svg>
+              {{ item.conflicts }}
             </span>
             <span v-else-if="item.staged + item.unstaged" class="fstat">
-              ●{{ item.staged + item.unstaged }}
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M7.8 2.2l2 2L4.3 9.7l-2.4.4.4-2.4z" />
+              </svg>
+              {{ item.staged + item.unstaged }}
             </span>
-            <span v-else-if="item.ahead" class="fstat">↑ {{ item.ahead }}</span>
-            <span v-else-if="item.behind" class="fstat">↓ {{ item.behind }}</span>
+            <span v-else-if="item.ahead" class="fstat">
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M6 9.5V2.5M3 5.5l3-3 3 3" />
+              </svg>
+              {{ item.ahead }}
+            </span>
+            <span v-else-if="item.behind" class="fstat">
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M6 2.5v7M3 6.5l3 3 3-3" />
+              </svg>
+              {{ item.behind }}
+            </span>
 
             <n-popconfirm
               @positive-click="removeRepo(item.id)"

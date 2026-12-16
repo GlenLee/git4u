@@ -274,8 +274,8 @@ async function requestCompletion(config: AiConfig, system: string, user: string)
 /** 内置提示词；设置里留空时用它。 */
 export function defaultSystemPrompt(): string {
   return language.value === "zh"
-    ? "根据暂存的 diff 写提交信息：面向业务、带上功能名，一行一个功能改动，同类型合并；只提关键技术，纯格式、注释、重命名等小改动合并或忽略；每行一句话、简短说清，并以类型前缀开头（如 feat:、fix:、docs:）。示例：feat: 仓库列表支持按名称过滤。只输出提交信息，不要解释和代码块，使用简体中文。"
-    : "Write a commit message from the staged diff: describe the business change and name the feature, one line per feature, merge changes of the same type; mention only key technologies and fold or ignore small edits such as formatting, comments and renames; keep each line to one short sentence starting with its type prefix (e.g. feat:, fix:, docs:). Example: feat: add name filter to the repository list. Output only the message, no explanation or code fences. Use English.";
+    ? "根据暂存 diff 生成提交信息：面向业务，带功能名；一行一项改动，同类合并；仅保留关键技术变更，格式、注释、重命名等细碎改动合并或省略；每行简短一句话，以 feat:/fix:/docs: 等类型前缀开头，按类型排序。示例：feat: 仓库列表支持按名称过滤。仅输出提交信息，无额外说明、无代码块，简体中文。"
+    : "Generate commit messages from the staged diff: business-oriented with feature names; one change per line, consolidate similar changes; keep only key technical changes, consolidate or omit trivial changes including formatting, comments and renames; each line is a short sentence prefixed with types such as feat:/fix:/docs:, sorted by type. Example: feat: support filtering repository list by name. Output only commit messages, no extra explanations or code blocks. Use English.";
 }
 
 /** 设置 → 自动化 里改过的提示词优先，留空用内置的。 */
